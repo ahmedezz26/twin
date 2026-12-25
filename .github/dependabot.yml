@@ -26,8 +26,8 @@ updates:
       docker:
         patterns: ["*"]
     ignore:
-      # Python stays on 3.13 like the Lambda runtime: only the weekly rebuilds of 3.13 (OS security patches) come through
+      # Python stays on 3.13, the version in backend/.python-version: only the weekly rebuilds of 3.13 (OS security patches) come through
       - dependency-name: "python"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
-      # uv is upgraded by hand in the Dockerfile, ci.yml and deploy.yml together, so they never differ
+      # uv is upgraded by hand in the Dockerfile, ci.yml and evals.yml together, so they never differ
       - dependency-name: "*astral-sh/uv"

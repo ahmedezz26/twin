@@ -3,11 +3,6 @@ output "api_url" {
   value       = aws_api_gateway_stage.main.invoke_url
 }
 
-output "api_gateway_url" {
-  description = "URL of the older HTTP API, until it is removed"
-  value       = aws_apigatewayv2_api.main.api_endpoint
-}
-
 output "cloudfront_url" {
   description = "URL of the CloudFront distribution"
   value       = "https://${aws_cloudfront_distribution.main.domain_name}"
@@ -25,7 +20,7 @@ output "s3_memory_bucket" {
 
 output "lambda_function_name" {
   description = "Name of the Lambda function"
-  value       = aws_lambda_function.api.function_name
+  value       = aws_lambda_function.backend.function_name
 }
 
 output "custom_domain_url" {

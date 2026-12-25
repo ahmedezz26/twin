@@ -128,11 +128,8 @@ jobs:
       - name: terraform init
         run: terraform init -backend=false -input=false -lockfile=readonly
 
-      # validate evaluates filebase64sha256() on the Lambda zip, which only deploy.py builds: an empty placeholder is enough
       - name: terraform validate
-        run: |
-          touch ../backend/lambda-deployment.zip
-          terraform validate
+        run: terraform validate
 
   docker:
     name: Docker (build, health check)

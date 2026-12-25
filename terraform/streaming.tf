@@ -1,5 +1,4 @@
 # The streaming backend: the Docker image on Lambda, behind a REST API that passes answers on piece by piece.
-# Runs next to the older zip Lambda + HTTP API in main.tf until those are removed.
 
 locals {
   # Only these reach the backend. No catch-all route: /conversation/{id} has no login yet and must stay private.

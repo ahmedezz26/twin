@@ -1,4 +1,5 @@
-"""The Python and uv versions are written in several files: the laptop, CI, the Docker image and Lambda.
+"""The Python and uv versions are written in several files: the laptop, CI and the Docker image
+(which is also what Lambda runs).
 A bot or a person can change one of them alone and every other check stays green (Dependabot's PR #15
 moved the Docker image to Python 3.14 that way). These tests fail as soon as one place differs."""
 
@@ -27,8 +28,6 @@ def versions_in(path: str, pattern: str) -> list[str]:
         ("backend/pyproject.toml", r'^requires-python = ">=([\d.]+)"'),
         ("backend/pyproject.toml", r'^python_version = "([\d.]+)"'),  # mypy
         ("backend/Dockerfile", r"^FROM python:([\d.]+)-"),  # both stages
-        ("backend/deploy.py", r"lambda/python:([\d.]+)"),  # the image that builds the Lambda zip
-        ("terraform/main.tf", r'runtime\s*=\s*"python([\d.]+)"'),  # the Lambda runtime itself
     ],
 )
 def test_python_version_is_the_same_everywhere(path, pattern):
@@ -41,7 +40,6 @@ def test_uv_version_is_the_same_everywhere():
         "backend/Dockerfile": versions_in("backend/Dockerfile", r"astral-sh/uv:([\d.]+)@"),
         ".github/workflows/ci.yml": versions_in(".github/workflows/ci.yml", workflow_uv),
         ".github/workflows/evals.yml": versions_in(".github/workflows/evals.yml", workflow_uv),
-        ".github/workflows/deploy.yml": versions_in(".github/workflows/deploy.yml", workflow_uv),
     }
 
     assert len({version for versions in found.values() for version in versions}) == 1, found

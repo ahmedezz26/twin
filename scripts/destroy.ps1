@@ -76,16 +76,6 @@ if ($LASTEXITCODE -eq 0) {
 
 Write-Host "Running terraform destroy..." -ForegroundColor Yellow
 
-# Create a dummy lambda zip if it doesn't exist (Terraform needs the file even to destroy)
-$lambdaZip = Join-Path (Split-Path $PSScriptRoot -Parent) "backend/lambda-deployment.zip"
-if (-not (Test-Path $lambdaZip)) {
-    Write-Host "Creating dummy lambda package for destroy operation..." -ForegroundColor Gray
-    $dummyFile = Join-Path ([System.IO.Path]::GetTempPath()) "dummy.txt"
-    Set-Content -Path $dummyFile -Value "dummy"
-    Compress-Archive -Path $dummyFile -DestinationPath $lambdaZip -Force
-    Remove-Item $dummyFile
-}
-
 # Run terraform destroy with auto-approve. Terraform asks for image_uri even to destroy; its value is not used.
 if ($Environment -eq "prod" -and (Test-Path "prod.tfvars")) {
     terraform destroy -var-file=prod.tfvars `

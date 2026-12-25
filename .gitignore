@@ -5,10 +5,6 @@
 terraform.tfstate.d/
 *.tfvars.secret
 
-# Lambda packages
-lambda-deployment.zip
-lambda-package/
-
 # Memory storage (contains conversation history)
 memory/
 

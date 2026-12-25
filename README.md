@@ -67,8 +67,6 @@ flowchart LR
 | SSM Parameter Store | OpenRouter API key, Telegram bot token, webhook secret, chat ID | Created once by hand; **survives destroy** |
 | S3 state bucket | Terraform remote state with S3-native locking | Created once by hand |
 
-The earlier setup (a zip Lambda with Mangum behind an HTTP API, in `terraform/main.tf`) still runs next to this one and will be removed. It can only send a whole answer at once.
-
 ---
 
 ## Tech Stack
@@ -84,7 +82,7 @@ The earlier setup (a zip Lambda with Mangum behind an HTTP API, in `terraform/ma
 | Code quality | Ruff (lint + format), mypy (strict), pytest, pre-commit hooks, ESLint |
 | Evals | Golden dataset in YAML, deterministic graders, Jev 1.13 (TypeSafe decision model) as judge, Claude Haiku 5.5 to explain failures, a committed baseline |
 | Notifications | Telegram Bot API (outgoing messages + incoming webhook) |
-| Tooling | `uv` (Python), Docker (Lambda-compatible packaging), Node.js 24 |
+| Tooling | `uv` (Python), Docker (backend image), Node.js 24 |
 
 ---
 
@@ -101,11 +99,8 @@ The earlier setup (a zip Lambda with Mangum behind an HTTP API, in `terraform/ma
 │   ├── knowledge.py           # Learned Q&A store (S3 in AWS, local folder in development)
 │   ├── ssm_secrets.py         # Reads secrets from .env locally or SSM Parameter Store on Lambda
 │   ├── status_messages.py     # Playful "working on it" lines shown while an answer streams
-│   ├── lambda_handler.py      # Mangum entry point for the older zip Lambda
-│   ├── deploy.py              # Builds lambda-deployment.zip inside the Lambda Docker image
 │   ├── Dockerfile             # Backend image, the same on a laptop, in CI and on Lambda (uv, multi-stage, non-root)
 │   ├── .dockerignore          # Allowlist of what goes into the image (never .env)
-│   ├── requirements.txt       # Lambda runtime dependencies, generated from uv.lock
 │   ├── pyproject.toml         # Dependencies and Ruff, mypy and pytest settings
 │   ├── uv.lock                # Exact locked versions
 │   ├── tests/                 # pytest suite (no network, no secrets)
@@ -117,7 +112,7 @@ The earlier setup (a zip Lambda with Mangum behind an HTTP API, in `terraform/ma
 │   ├── lib/chat-stream.ts     # Reads the streamed answer and paces the words
 │   └── public/                # Static assets (avatar)
 ├── terraform/
-│   ├── main.tf                # Buckets, CloudFront, IAM role, domain and the older Lambda + HTTP API
+│   ├── main.tf                # Buckets, CloudFront, IAM role and domain
 │   ├── streaming.tf           # The streaming Lambda (Docker image) and REST API
 │   ├── veriables.tf           # Input variables
 │   ├── terraform.tfvars       # Default values (model, reasoning effort, limits)
@@ -209,7 +204,7 @@ Replies are matched to questions by Telegram **message ID**, not by parsing mess
 - Terraform 1.10 or newer (required for S3-native state locking)
 - Python 3.13+ and [uv](https://docs.astral.sh/uv/)
 - Node.js 24+
-- Docker (to build the Lambda package and to run the backend locally)
+- Docker (to build the backend image and to run it locally)
 - An [OpenRouter](https://openrouter.ai) account and API key
 - A Telegram bot (from [@BotFather](https://t.me/BotFather)) and your Telegram chat ID
 - A GitHub repository for CI/CD
@@ -360,7 +355,7 @@ Every merge to `main` deploys the `dev` environment. A ruleset on `main` allows 
 ```
 
 The script:
-1. builds the backend's Docker image and uploads it to ECR (and builds `backend/lambda-deployment.zip` for the older Lambda)
+1. builds the backend's Docker image and uploads it to ECR
 2. initialises Terraform with the S3 backend and selects the workspace
 3. applies the infrastructure
 4. builds the frontend with the API URL
@@ -429,7 +424,6 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | `terraform init`: "state migration ... input is disabled" | A local `terraform.tfstate` is present next to the S3 backend. Move it out of `terraform/`. |
 | The twin replies "AI credits exhausted or key limit reached" | The OpenRouter key's credit limit has been reached. Raise it in the OpenRouter dashboard. |
 | Telegram replies are not learned | Re-run `set_telegram_webhook.sh` for the current environment (the API URL changes after destroy and redeploy), and reply directly to the original notification message. |
-| `terraform destroy` fails because the Lambda zip is missing | The destroy scripts create a placeholder zip automatically. Run them instead of calling `terraform destroy` directly. |
 
 ---
 

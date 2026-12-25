@@ -66,12 +66,6 @@ fi
 
 echo "🔥 Running terraform destroy..."
 
-# Create a dummy lambda zip if it doesn't exist (needed for destroy in GitHub Actions)
-if [ ! -f "../backend/lambda-deployment.zip" ]; then
-    echo "Creating dummy lambda package for destroy operation..."
-    echo "dummy" | zip ../backend/lambda-deployment.zip -
-fi
-
 # Run terraform destroy with auto-approve. Terraform asks for image_uri even to destroy; its value is not used.
 if [ "$ENVIRONMENT" = "prod" ] && [ -f "prod.tfvars" ]; then
     terraform destroy -var-file=prod.tfvars -var="project_name=$PROJECT_NAME" -var="environment=$ENVIRONMENT" -var="image_uri=unused" -auto-approve
