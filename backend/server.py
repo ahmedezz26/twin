@@ -21,9 +21,10 @@ from pydantic import BaseModel, Field
 
 import database
 import status_messages
+from auth import CurrentUser, SignedInUser
 from config import get_settings
 from context import prompt
-from database import StoredMessage
+from database import ConversationSummary, NotYourConversationError, StoredMessage
 from knowledge import add_qa, pop_pending
 from ssm_secrets import get_secret
 from tools import get_telegram_chat_id, handle_tool_calls, send_telegram, tools
@@ -38,7 +39,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_origins,
     allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -66,7 +67,7 @@ def _s3() -> "S3Client":
 # Request/Response models
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=MAX_MESSAGE_LENGTH)
-    # Only ever a UUID the server generated: anything else (e.g. "../x") never reaches a file path or S3 key
+    # Only ever a UUID, chosen by the page or else by the server: anything else (e.g. "../x") never reaches a file path or S3 key
     session_id: UUID | None = None
 
 
@@ -80,16 +81,24 @@ class ChatResponse(BaseModel):
     session_id: str
 
 
+def conversation_not_found() -> HTTPException:
+    """The same answer whether it doesn't exist or belongs to someone else, so nobody learns which ids exist"""
+    return HTTPException(status_code=404, detail="Conversation not found")
+
+
 # Memory management functions
 def get_memory_path(session_id: str) -> str:
     return f"{session_id}.json"
 
 
-def load_conversation(session_id: str) -> list[StoredMessage]:
+def load_conversation(session_id: str, user_id: str | None = None) -> list[StoredMessage]:
     """Load conversation history from storage"""
     settings = get_settings()
     if settings.database_url:
-        return database.load_conversation(session_id)
+        try:
+            return database.load_conversation(session_id, user_id)
+        except NotYourConversationError as e:
+            raise conversation_not_found() from e
     if settings.use_s3:
         try:
             response = _s3().get_object(Bucket=settings.s3_bucket, Key=get_memory_path(session_id))
@@ -227,10 +236,11 @@ def save_exchange(
     question: str,
     answer: str,
     stopped_question: str | None = None,
+    user_id: str | None = None,
 ) -> None:
     """Add one question and its answer to the conversation, and save it"""
     if get_settings().database_url:
-        database.save_exchange(session_id, question, answer, stopped_question)
+        database.save_exchange(session_id, question, answer, stopped_question, user_id)
         return
     # A file holds the whole conversation, already without the stopped exchange, and is written again each time
     conversation.append({"role": "user", "content": question, "timestamp": datetime.now(UTC).isoformat()})
@@ -284,14 +294,16 @@ def without_stopped(conversation: list[StoredMessage], stopped_question: str | N
     return conversation
 
 
-def stream_answer(question: str, session_id: str, stopped_question: str | None = None) -> Generator[ServerSentEvent]:
+def stream_answer(
+    question: str, session_id: str, stopped_question: str | None = None, user_id: str | None = None
+) -> Generator[ServerSentEvent]:
     """Everything the visitor receives for one question: status, token..., then done (or error).
 
     The 200 status is sent before the first event, so an error can only be reported as an event.
     """
     try:
         yield ServerSentEvent(event="status", data={"texts": status_messages.thinking()})
-        conversation = without_stopped(load_conversation(session_id), stopped_question)
+        conversation = without_stopped(load_conversation(session_id, user_id), stopped_question)
 
         answer = ""
         for event in stream_llm(conversation, question, session_id):
@@ -304,7 +316,7 @@ def stream_answer(question: str, session_id: str, stopped_question: str | None =
             raise HTTPException(status_code=502, detail="The AI returned an empty response, please try again")
 
         # Only a complete answer is saved: an error or a visitor leaving never gets this far
-        save_exchange(session_id, conversation, question, answer, stopped_question)
+        save_exchange(session_id, conversation, question, answer, stopped_question, user_id)
         yield ServerSentEvent(event="done", data={"session_id": session_id})
 
     except HTTPException as e:
@@ -360,10 +372,10 @@ async def chat(request: ChatRequest) -> ChatResponse:
 
 # A normal `def`: FastAPI runs it in a separate thread, so waiting for the model doesn't block other visitors
 @app.post("/chat/stream", response_class=EventSourceResponse)
-def chat_stream(request: StreamRequest) -> Iterator[ServerSentEvent]:
+def chat_stream(request: StreamRequest, user_id: CurrentUser) -> Iterator[ServerSentEvent]:
     """Same as /chat, but the answer arrives piece by piece as Server-Sent Events"""
     session_id = str(request.session_id or uuid.uuid4())
-    yield from stream_answer(request.message, session_id, request.stopped_question)
+    yield from stream_answer(request.message, session_id, request.stopped_question, user_id)
 
 
 @app.post("/telegram-webhook")
@@ -414,14 +426,27 @@ async def telegram_webhook(
     return {"ok": True}
 
 
-@app.get("/conversation/{session_id}")
-async def get_conversation(session_id: str) -> dict[str, object]:
-    """Retrieve conversation history"""
-    try:
-        conversation = load_conversation(session_id)
-        return {"session_id": session_id, "messages": conversation}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e)) from e
+# The sidebar. Every query is limited to the user who asks, so an id from someone else's conversation is useless
+@app.get("/conversations")
+def list_conversations(user_id: SignedInUser) -> list[ConversationSummary]:
+    """My conversations, newest first"""
+    return database.list_conversations(user_id)
+
+
+@app.get("/conversations/{conversation_id}")
+def open_conversation(conversation_id: UUID, user_id: SignedInUser) -> dict[str, list[StoredMessage]]:
+    """The messages of one of my conversations"""
+    messages = database.open_conversation(str(conversation_id), user_id)
+    if messages is None:
+        raise conversation_not_found()
+    return {"messages": messages}
+
+
+@app.delete("/conversations/{conversation_id}", status_code=204)
+def delete_conversation(conversation_id: UUID, user_id: SignedInUser) -> None:
+    """Delete one of my conversations for good"""
+    if not database.delete_conversation(str(conversation_id), user_id):
+        raise conversation_not_found()
 
 
 if __name__ == "__main__":

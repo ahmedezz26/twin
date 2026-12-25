@@ -1,9 +1,18 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
-import { RotateCcw, Send, Square, Bot, User } from 'lucide-react';
+import { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { Menu, RotateCcw, Send, Square, Bot, User } from 'lucide-react';
+import Sidebar from '@/components/sidebar';
 import StatusLine from '@/components/status-line';
 import { pace, streamChat, wakeBackend } from '@/lib/chat-stream';
+import {
+    CHAT_HISTORY,
+    deleteConversation,
+    listConversations,
+    openConversation,
+    type ConversationSummary,
+} from '@/lib/conversations';
+import { applySavedFold, setSidebarFolded } from '@/lib/sidebar-folded';
 
 // How fast an answer is shown. Lower is slower; the model itself writes about 1000 characters per second
 const CHARACTERS_PER_SECOND = 250;
@@ -16,11 +25,24 @@ interface Message {
     stoppedQuestion?: string; // the visitor pressed Stop: the question this incomplete answer belongs to
 }
 
+/** Only the time for today's messages, with the date for older ones */
+function formatTime(timestamp: Date): string {
+    const isToday = timestamp.toDateString() === new Date().toDateString();
+    return isToday
+        ? timestamp.toLocaleTimeString()
+        : timestamp.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
 export default function Twin() {
     const [messages, setMessages] = useState<Message[]>([]);
     const [input, setInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
-    const [sessionId, setSessionId] = useState<string>('');
+    // Chosen here and not by the server: a first answer that is stopped halfway already belongs to a known chat
+    const [sessionId, setSessionId] = useState<string>(() => crypto.randomUUID());
+    const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+    const [isOpening, setIsOpening] = useState(false);
+    const [historyProblem, setHistoryProblem] = useState('');
+    const [showSidebar, setShowSidebar] = useState(false); // on a phone, where it covers the chat
     // The "working on it" lines; null once the answer itself is being written
     const [statusTexts, setStatusTexts] = useState<string[] | null>(null);
     const abortRef = useRef<AbortController | null>(null);
@@ -31,14 +53,72 @@ export default function Twin() {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }, [messages, statusTexts]);
 
+    useLayoutEffect(applySavedFold, []);
+
     // Opening the page wakes the server, while the visitor is still reading and typing
     useEffect(() => void wakeBackend(), []);
 
     // Leaving the page stops the answer too
     useEffect(() => () => abortRef.current?.abort(), []);
 
+    const refreshConversations = () => {
+        if (!CHAT_HISTORY) return;
+        listConversations()
+            .then((list) => {
+                setConversations(list);
+                setHistoryProblem('');
+            })
+            .catch((error) => {
+                console.error('Error:', error);
+                setHistoryProblem("I couldn't load your chats.");
+            });
+    };
+    useEffect(refreshConversations, []);
+
+    const startNewChat = () => {
+        setMessages([]);
+        setSessionId(crypto.randomUUID());
+        setShowSidebar(false);
+        inputRef.current?.focus();
+    };
+
+    const openChat = async (id: string) => {
+        setIsOpening(true);
+        try {
+            const saved = await openConversation(id);
+            setMessages(
+                saved.map((message) => ({
+                    id: crypto.randomUUID(),
+                    role: message.role,
+                    content: message.content,
+                    timestamp: new Date(message.timestamp),
+                }))
+            );
+            setSessionId(id);
+            setHistoryProblem('');
+            setShowSidebar(false);
+        } catch (error) {
+            console.error('Error:', error);
+            setHistoryProblem("I couldn't open that chat.");
+        } finally {
+            setIsOpening(false);
+        }
+    };
+
+    const deleteChat = async (conversation: ConversationSummary) => {
+        if (!window.confirm(`Delete "${conversation.title || 'Untitled chat'}"? This can't be undone.`)) return;
+        try {
+            await deleteConversation(conversation.id);
+            if (conversation.id === sessionId) startNewChat();
+            refreshConversations();
+        } catch (error) {
+            console.error('Error:', error);
+            setHistoryProblem("I couldn't delete that chat.");
+        }
+    };
+
     const sendMessage = () => {
-        if (!input.trim() || isLoading) return;
+        if (!input.trim() || isLoading || isOpening) return;
 
         const userMessage: Message = {
             id: crypto.randomUUID(),
@@ -87,7 +167,6 @@ export default function Twin() {
                     showAnswer();
                 } else if (event.type === 'done') {
                     finished = true;
-                    setSessionId(event.session_id);
                 } else if (event.type === 'error') {
                     throw new Error(event.message);
                 }
@@ -111,6 +190,7 @@ export default function Twin() {
         } finally {
             setIsLoading(false);
             setStatusTexts(null);
+            refreshConversations(); // a new chat appears, a continued one moves to the top
             // Refocus the input after message is sent
             setTimeout(() => {
                 inputRef.current?.focus();
@@ -135,41 +215,127 @@ export default function Twin() {
     }, []);
 
     return (
-        <div className="flex flex-col h-full bg-gray-50 rounded-lg shadow-lg">
-            {/* Header */}
-            <div className="bg-gradient-to-r from-slate-700 to-slate-800 text-white p-4 rounded-t-lg">
-                <h2 className="text-xl font-semibold flex items-center gap-2">
-                    <Bot className="w-6 h-6" />
-                    Ahmed Ezz&apos;s AI Digital Twin
-                </h2>
-            </div>
+        <div className="relative flex h-full overflow-hidden rounded-lg shadow-lg">
+            {CHAT_HISTORY && (
+                <Sidebar
+                    conversations={conversations}
+                    currentId={sessionId}
+                    disabled={isLoading || isOpening}
+                    problem={historyProblem}
+                    visibleOnPhone={showSidebar}
+                    onNew={startNewChat}
+                    onOpen={openChat}
+                    onDelete={deleteChat}
+                    onFold={() => {
+                        setShowSidebar(false);
+                        // On a phone the button only closes the list; 768px is Tailwind's "md", like in the sidebar
+                        if (window.matchMedia('(min-width: 768px)').matches) setSidebarFolded(true);
+                    }}
+                    onUnfold={() => setSidebarFolded(false)}
+                />
+            )}
+            <div className="flex flex-col flex-1 min-w-0 h-full bg-gray-50">
+                {/* Header */}
+                <div className="flex items-center gap-3 bg-gradient-to-r from-slate-700 to-slate-800 text-white p-4">
+                    {CHAT_HISTORY && (
+                        <button
+                            onClick={() => setShowSidebar(true)}
+                            aria-label="Show your chats"
+                            className="md:hidden rounded-md focus:outline-none focus:ring-2 focus:ring-white"
+                        >
+                            <Menu className="w-6 h-6" />
+                        </button>
+                    )}
+                    <h2 className="text-xl font-semibold flex items-center gap-2">
+                        <Bot className="w-6 h-6" />
+                        Ahmed Ezz&apos;s AI Digital Twin
+                    </h2>
+                </div>
 
-            {/* Messages */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                {messages.length === 0 && (
-                    <div className="text-center text-gray-500 mt-8">
-                        {hasAvatar ? (
-                            <img 
-                                src="/avatar.png" 
-                                alt="Digital Twin Avatar" 
-                                className="w-20 h-20 rounded-full mx-auto mb-3 border-2 border-gray-300"
-                            />
-                        ) : (
-                            <Bot className="w-12 h-12 mx-auto mb-3 text-gray-400" />
-                        )}
-                        <p>Hello! I&apos;m your Digital Twin.</p>
-                        <p className="text-sm mt-2">Ask me anything about AI deployment!</p>
-                    </div>
-                )}
+                {/* Messages */}
+                <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                    {messages.length === 0 && (
+                        <div className="text-center text-gray-500 mt-8">
+                            {hasAvatar ? (
+                                <img 
+                                    src="/avatar.png" 
+                                    alt="Digital Twin Avatar" 
+                                    className="w-20 h-20 rounded-full mx-auto mb-3 border-2 border-gray-300"
+                                />
+                            ) : (
+                                <Bot className="w-12 h-12 mx-auto mb-3 text-gray-400" />
+                            )}
+                            <p>Hello! I&apos;m your Digital Twin.</p>
+                            <p className="text-sm mt-2">Ask me anything about AI deployment!</p>
+                        </div>
+                    )}
 
-                {messages.map((message) => (
-                    <div
-                        key={message.id}
-                        className={`flex gap-3 ${
-                            message.role === 'user' ? 'justify-end' : 'justify-start'
-                        }`}
-                    >
-                        {message.role === 'assistant' && (
+                    {messages.map((message) => (
+                        <div
+                            key={message.id}
+                            className={`flex gap-3 ${
+                                message.role === 'user' ? 'justify-end' : 'justify-start'
+                            }`}
+                        >
+                            {message.role === 'assistant' && (
+                                <div className="flex-shrink-0">
+                                    {hasAvatar ? (
+                                        <img 
+                                            src="/avatar.png" 
+                                            alt="Digital Twin Avatar" 
+                                            className="w-8 h-8 rounded-full border border-slate-300"
+                                        />
+                                    ) : (
+                                        <div className="w-8 h-8 bg-slate-700 rounded-full flex items-center justify-center">
+                                            <Bot className="w-5 h-5 text-white" />
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            <div
+                                className={`max-w-[70%] rounded-lg p-3 ${
+                                    message.role === 'user'
+                                        ? 'bg-slate-700 text-white'
+                                        : 'bg-white border border-gray-200 text-gray-800'
+                                }`}
+                            >
+                                {message.content ? (
+                                    <p className="whitespace-pre-wrap">{message.content}</p>
+                                ) : (
+                                    <p className="text-sm italic text-gray-500">Stopped before I could answer.</p>
+                                )}
+                                <p
+                                    className={`text-xs mt-1 ${
+                                        message.role === 'user' ? 'text-slate-300' : 'text-gray-500'
+                                    }`}
+                                >
+                                    {formatTime(message.timestamp)}
+                                    {message.stoppedQuestion && message.content && ' · stopped'}
+                                </p>
+                                {message.stoppedQuestion && !isLoading && message.id === messages.at(-1)?.id && (
+                                    <button
+                                        onClick={() => regenerate(message)}
+                                        className="mt-2 flex items-center gap-1.5 text-sm text-slate-700 border border-gray-300 rounded-md px-2.5 py-1 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-slate-600 transition-colors"
+                                    >
+                                        <RotateCcw className="w-3.5 h-3.5" />
+                                        Regenerate
+                                    </button>
+                                )}
+                            </div>
+
+                            {message.role === 'user' && (
+                                <div className="flex-shrink-0">
+                                    <div className="w-8 h-8 bg-gray-600 rounded-full flex items-center justify-center">
+                                        <User className="w-5 h-5 text-white" />
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    ))}
+
+                    {statusTexts && (
+                        <div className="flex gap-3 justify-start">
                             <div className="flex-shrink-0">
                                 {hasAvatar ? (
                                     <img 
@@ -183,106 +349,49 @@ export default function Twin() {
                                     </div>
                                 )}
                             </div>
-                        )}
-
-                        <div
-                            className={`max-w-[70%] rounded-lg p-3 ${
-                                message.role === 'user'
-                                    ? 'bg-slate-700 text-white'
-                                    : 'bg-white border border-gray-200 text-gray-800'
-                            }`}
-                        >
-                            {message.content ? (
-                                <p className="whitespace-pre-wrap">{message.content}</p>
-                            ) : (
-                                <p className="text-sm italic text-gray-500">Stopped before I could answer.</p>
-                            )}
-                            <p
-                                className={`text-xs mt-1 ${
-                                    message.role === 'user' ? 'text-slate-300' : 'text-gray-500'
-                                }`}
-                            >
-                                {message.timestamp.toLocaleTimeString()}
-                                {message.stoppedQuestion && message.content && ' · stopped'}
-                            </p>
-                            {message.stoppedQuestion && !isLoading && message.id === messages.at(-1)?.id && (
-                                <button
-                                    onClick={() => regenerate(message)}
-                                    className="mt-2 flex items-center gap-1.5 text-sm text-slate-700 border border-gray-300 rounded-md px-2.5 py-1 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-slate-600 transition-colors"
-                                >
-                                    <RotateCcw className="w-3.5 h-3.5" />
-                                    Regenerate
-                                </button>
-                            )}
-                        </div>
-
-                        {message.role === 'user' && (
-                            <div className="flex-shrink-0">
-                                <div className="w-8 h-8 bg-gray-600 rounded-full flex items-center justify-center">
-                                    <User className="w-5 h-5 text-white" />
-                                </div>
+                            <div className="bg-white border border-gray-200 rounded-lg p-3">
+                                {/* A new key restarts the rotation when new lines arrive (e.g. a tool runs) */}
+                                <StatusLine key={statusTexts.join()} texts={statusTexts} />
                             </div>
+                        </div>
+                    )}
+
+                    <div ref={messagesEndRef} />
+                </div>
+
+                {/* Input */}
+                <div className="border-t border-gray-200 p-4 bg-white">
+                    <div className="flex gap-2">
+                        <input
+                            ref={inputRef}
+                            type="text"
+                            value={input}
+                            onChange={(e) => setInput(e.target.value)}
+                            onKeyDown={handleKeyPress}
+                            placeholder="Type your message..."
+                            className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-600 focus:border-transparent text-gray-800"
+                            disabled={isLoading}
+                            autoFocus
+                        />
+                        {isLoading ? (
+                            <button
+                                onClick={() => abortRef.current?.abort()}
+                                aria-label="Stop the answer"
+                                className="px-4 py-2 bg-slate-700 text-white rounded-lg hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-600 transition-colors"
+                            >
+                                <Square className="w-5 h-5" fill="currentColor" />
+                            </button>
+                        ) : (
+                            <button
+                                onClick={sendMessage}
+                                disabled={!input.trim()}
+                                aria-label="Send"
+                                className="px-4 py-2 bg-slate-700 text-white rounded-lg hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                            >
+                                <Send className="w-5 h-5" />
+                            </button>
                         )}
                     </div>
-                ))}
-
-                {statusTexts && (
-                    <div className="flex gap-3 justify-start">
-                        <div className="flex-shrink-0">
-                            {hasAvatar ? (
-                                <img 
-                                    src="/avatar.png" 
-                                    alt="Digital Twin Avatar" 
-                                    className="w-8 h-8 rounded-full border border-slate-300"
-                                />
-                            ) : (
-                                <div className="w-8 h-8 bg-slate-700 rounded-full flex items-center justify-center">
-                                    <Bot className="w-5 h-5 text-white" />
-                                </div>
-                            )}
-                        </div>
-                        <div className="bg-white border border-gray-200 rounded-lg p-3">
-                            {/* A new key restarts the rotation when new lines arrive (e.g. a tool runs) */}
-                            <StatusLine key={statusTexts.join()} texts={statusTexts} />
-                        </div>
-                    </div>
-                )}
-
-                <div ref={messagesEndRef} />
-            </div>
-
-            {/* Input */}
-            <div className="border-t border-gray-200 p-4 bg-white rounded-b-lg">
-                <div className="flex gap-2">
-                    <input
-                        ref={inputRef}
-                        type="text"
-                        value={input}
-                        onChange={(e) => setInput(e.target.value)}
-                        onKeyDown={handleKeyPress}
-                        placeholder="Type your message..."
-                        className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-600 focus:border-transparent text-gray-800"
-                        disabled={isLoading}
-                        autoFocus
-                    />
-                    {isLoading ? (
-                        <button
-                            onClick={() => abortRef.current?.abort()}
-                            aria-label="Stop the answer"
-                            className="px-4 py-2 bg-slate-700 text-white rounded-lg hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-600 transition-colors"
-                        >
-                            <Square className="w-5 h-5" fill="currentColor" />
-                        </button>
-                    ) : (
-                        <button
-                            onClick={sendMessage}
-                            disabled={!input.trim()}
-                            aria-label="Send"
-                            className="px-4 py-2 bg-slate-700 text-white rounded-lg hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                        >
-                            <Send className="w-5 h-5" />
-                        </button>
-                    )}
                 </div>
             </div>
         </div>

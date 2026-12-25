@@ -1,5 +1,8 @@
 @import 'tailwindcss';
 
+/* `folded:...` applies while the visitor has folded the sidebar (lib/sidebar-folded.ts) */
+@custom-variant folded (&:where([data-sidebar='folded'] *));
+
 /* Smooth scrolling animation keyframe */
 @keyframes bounce {
   0%,

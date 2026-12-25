@@ -83,3 +83,22 @@ def test_lambda_environment_set_by_terraform_is_valid(monkeypatch):
     assert settings.openrouter_api_key is None  # only the parameter name is on Lambda, never the value
     assert settings.openrouter_api_key_param == "/twin/openrouter_api_key"
     assert settings.telegram_chat_id_param == "/twin/telegram/chat_id"
+
+
+# --- The pretend user: only ever on a laptop -----------------------------------------
+
+
+def test_there_is_no_pretend_user_by_default():
+    assert make().pretend_user == ""
+
+
+def test_pretend_user_on_lambda_stops_the_app(monkeypatch):
+    monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "twin-dev-backend")  # Lambda always sets this one
+
+    with pytest.raises(ValidationError, match="PRETEND_USER"):
+        make(pretend_user="anna", database_url="postgresql://x")
+
+
+def test_pretend_user_needs_a_database():
+    with pytest.raises(ValidationError, match="DATABASE_URL"):
+        make(pretend_user="anna")

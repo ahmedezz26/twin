@@ -1,7 +1,7 @@
 # The streaming backend: the Docker image on Lambda, behind a REST API that passes answers on piece by piece.
 
 locals {
-  # Only these reach the backend. No catch-all route: /conversation/{id} has no login yet and must stay private.
+  # Only these reach the backend. No catch-all route: /conversations has no real sign-in yet and must stay private.
   api_routes = {
     "POST /chat/stream"      = { resource = aws_api_gateway_resource.chat_stream.id, method = "POST" }
     "OPTIONS /chat/stream"   = { resource = aws_api_gateway_resource.chat_stream.id, method = "OPTIONS" } # the browser asks permission first (CORS)
