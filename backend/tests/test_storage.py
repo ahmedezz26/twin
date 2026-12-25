@@ -71,6 +71,16 @@ def test_added_qa_is_listed_with_its_answer():
     assert entry["answer"] == "A VW Passat"
 
 
+def test_answering_the_same_question_again_replaces_the_old_answer(clock):
+    knowledge._put("qa/20261010T120000-aaaa.json", {"question": "What was your first car?", "answer": "A red Golf"})
+    knowledge._put("qa/20261010T130000-cccc.json", {"question": "Favourite food?", "answer": "Koshari"})
+    knowledge._put("qa/20261011T120000-bbbb.json", {"question": "what was your first car", "answer": "A blue Golf"})
+
+    answers = [entry["answer"] for entry in knowledge.list_qa()]
+
+    assert sorted(answers) == ["A blue Golf", "Koshari"]  # never two different answers to one question
+
+
 def test_list_qa_is_empty_when_nothing_was_learned():
     assert knowledge.list_qa() == []
 
@@ -109,6 +119,16 @@ def test_s3_pending_question_round_trip(knowledge_bucket):
     assert pending is not None
     assert pending["question"] == "What was your first car?"
     assert knowledge.pop_pending(42) is None
+
+
+def test_s3_waiting_question_is_found_until_it_is_answered(knowledge_bucket):
+    assert not knowledge.is_pending("What was your first car?")
+    knowledge.save_pending(42, "What was your first car?", "session-1")
+    assert knowledge.is_pending("what was your first car")
+
+    knowledge.pop_pending(42)
+
+    assert not knowledge.is_pending("What was your first car?")
 
 
 def test_s3_qa_entries_are_listed_oldest_first(knowledge_bucket):

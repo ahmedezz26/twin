@@ -10,6 +10,7 @@ import socket
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
 import config
 
@@ -83,3 +84,47 @@ def settings(monkeypatch, tmp_path):
     monkeypatch.setattr(socket, "getaddrinfo", _blocked)
 
     return test_settings
+
+
+class FakeLLM:
+    """Stands in for the OpenAI client. Returns the scripted answers in order and records every call."""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.calls = []
+        self.chat = self  # so server code can call fake.chat.completions.create(...)
+        self.completions = self
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+@pytest.fixture
+def llm(monkeypatch):
+    """Install a FakeLLM; each test sets llm.answers to script what the model says."""
+    fake = FakeLLM()
+    monkeypatch.setattr(server, "get_llm_client", lambda: fake)
+    return fake
+
+
+@pytest.fixture
+def client():
+    return TestClient(server.app)
+
+
+@pytest.fixture
+def telegram(monkeypatch):
+    """Fake send_telegram in both modules that use it; records texts and returns message ids."""
+    sent = []
+
+    def fake_send(text, reply_to_message_id=None):
+        sent.append(text)
+        return 1000 + len(sent)
+
+    monkeypatch.setattr(tools, "send_telegram", fake_send)
+    monkeypatch.setattr(server, "send_telegram", fake_send)
+    return sent

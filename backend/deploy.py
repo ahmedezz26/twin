@@ -13,6 +13,7 @@ APP_FILES = [
     "tools.py",
     "knowledge.py",
     "ssm_secrets.py",
+    "status_messages.py",
 ]
 
 

@@ -1,12 +1,12 @@
 # The twin's backend as a container: the FastAPI app served by uvicorn on port 8000.
-# Lambda doesn't use this image (deploy.py builds a zip for it); this runs the same app anywhere Docker runs.
+# The same image runs on a laptop, in CI and on AWS Lambda (terraform/streaming.tf).
 # Build from the repo root: docker build -t twin-backend backend
 
 # uv, only to install the dependencies. Images are pinned by version and digest, like the GitHub Actions.
 FROM ghcr.io/astral-sh/uv:0.12.19@sha256:04d046b13e60d6bcec73cbc5e1cad25d680dea90c8573340950a0ac2d1aef424 AS uv
 
 # ---- Stage 1: build. Installs the locked dependencies into a virtual environment.
-FROM python:3.13-slim-trixie@sha256:70729b46c69b4f1e97c4822c1af3df53a1476cf5ddc6c087c0c10bc3a5678c2f AS build
+FROM python:3.13-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS build
 COPY --from=uv /uv /bin/uv
 
 # Compile to bytecode now (faster start), copy files out of uv's cache (it's a separate mount),
@@ -22,7 +22,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-install-project
 
 # ---- Stage 2: runtime. Python, the installed dependencies and the app; no uv, no cache.
-FROM python:3.13-slim-trixie@sha256:70729b46c69b4f1e97c4822c1af3df53a1476cf5ddc6c087c0c10bc3a5678c2f AS runtime
+FROM python:3.13-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS runtime
 
 # Run as an unprivileged user, never root
 RUN groupadd --system --gid 999 twin \
@@ -35,6 +35,12 @@ COPY data ./data
 COPY *.py ./
 # The only folders the app may write to; the code and the libraries stay read-only (owned by root)
 RUN mkdir /app/memory /app/knowledge && chown twin:twin /app/memory /app/knowledge
+
+# Lambda Web Adapter: turns Lambda's events into normal web requests for uvicorn.
+# Only Lambda starts programs in /opt/extensions, so everywhere else this file just sits there, unused.
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0@sha256:17cfd08eff1dfea3f6a9a1e9c65fdac80aa4919b6085e746615530f43f57d2f1 /lambda-adapter /opt/extensions/lambda-adapter
+# Where the adapter finds the app, and how it knows the app is ready for the first question
+ENV AWS_LWA_PORT=8000 AWS_LWA_READINESS_CHECK_PATH=/health
 
 ENV PATH="/app/backend/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 USER twin

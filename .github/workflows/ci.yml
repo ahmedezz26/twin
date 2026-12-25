@@ -96,6 +96,9 @@ jobs:
       - name: ESLint
         run: npm run lint
 
+      - name: Unit tests
+        run: npm test
+
       # Also type-checks the TypeScript; no API URL is needed to build
       - name: Build
         run: npm run build

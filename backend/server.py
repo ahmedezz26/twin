@@ -3,6 +3,8 @@ import json
 import os
 import traceback
 import uuid
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
 from uuid import UUID
@@ -11,10 +13,13 @@ import boto3
 from botocore.exceptions import ClientError
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
+from openai.lib.streaming.chat import ChatCompletionStreamState
 from openai.types.chat import ChatCompletion, ChatCompletionAssistantMessageParam, ChatCompletionMessageParam
 from pydantic import BaseModel, Field
 
+import status_messages
 from config import get_settings
 from context import prompt
 from knowledge import add_qa, pop_pending
@@ -61,6 +66,11 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=MAX_MESSAGE_LENGTH)
     # Only ever a UUID the server generated: anything else (e.g. "../x") never reaches a file path or S3 key
     session_id: UUID | None = None
+
+
+class StreamRequest(ChatRequest):
+    # The visitor pressed Stop on the answer to this question: it must not stay in the conversation
+    stopped_question: str | None = Field(default=None, max_length=MAX_MESSAGE_LENGTH)
 
 
 class ChatResponse(BaseModel):
@@ -136,21 +146,11 @@ def get_llm_client() -> OpenAI:
     return _llm_client
 
 
-def complete(
-    messages: list[ChatCompletionMessageParam], tool_choice: Literal["auto", "none"] = "auto"
-) -> ChatCompletion:
-    """One OpenRouter call, with errors mapped to safe HTTP responses"""
-    settings = get_settings()
+@contextmanager
+def openrouter_errors() -> Iterator[None]:
+    """Map errors from an OpenRouter call to HTTP errors whose text is safe to show a visitor"""
     try:
-        # GPT-5 mini is a reasoning model: it doesn't accept temperature/top_p
-        return get_llm_client().chat.completions.create(
-            model=settings.openrouter_model,
-            messages=messages,
-            tools=tools,
-            tool_choice=tool_choice,
-            max_tokens=4000,
-            extra_body={"reasoning": {"effort": settings.openrouter_reasoning_effort}},
-        )
+        yield
     except APITimeoutError as e:
         print(f"OpenRouter timeout: {e}")
         raise HTTPException(status_code=504, detail="The AI took too long to respond, please try again") from e
@@ -168,9 +168,25 @@ def complete(
         raise HTTPException(status_code=502, detail="AI service error") from e
 
 
-def call_llm(conversation: list[StoredMessage], user_message: str, session_id: str) -> str:
-    """Call the LLM through OpenRouter with conversation history, running any tools it asks for"""
+def complete(
+    messages: list[ChatCompletionMessageParam], tool_choice: Literal["auto", "none"] = "auto"
+) -> ChatCompletion:
+    """One OpenRouter call that waits for the whole answer"""
+    settings = get_settings()
+    with openrouter_errors():
+        # GPT-5 mini is a reasoning model: it doesn't accept temperature/top_p
+        return get_llm_client().chat.completions.create(
+            model=settings.openrouter_model,
+            messages=messages,
+            tools=tools,
+            tool_choice=tool_choice,
+            max_tokens=4000,
+            extra_body={"reasoning": {"effort": settings.openrouter_reasoning_effort}},
+        )
 
+
+def build_messages(conversation: list[StoredMessage], user_message: str) -> list[ChatCompletionMessageParam]:
+    """What the model reads: the system prompt, the conversation so far, and the new question"""
     # System prompt first
     messages: list[ChatCompletionMessageParam] = [{"role": "system", "content": prompt()}]
 
@@ -183,7 +199,12 @@ def call_llm(conversation: list[StoredMessage], user_message: str, session_id: s
 
     # Add current user message
     messages.append({"role": "user", "content": user_message})
+    return messages
 
+
+def call_llm(conversation: list[StoredMessage], user_message: str, session_id: str) -> str:
+    """Call the LLM through OpenRouter with conversation history, running any tools it asks for"""
+    messages = build_messages(conversation, user_message)
     response = complete(messages)
     rounds = 0
     # tool_calls is a local variable so mypy knows it is not None inside the loop
@@ -202,6 +223,91 @@ def call_llm(conversation: list[StoredMessage], user_message: str, session_id: s
         print(f"OpenRouter returned an empty response: finish_reason={response.choices[0].finish_reason}")
         raise HTTPException(status_code=502, detail="The AI returned an empty response, please try again")
     return content
+
+
+def save_exchange(session_id: str, conversation: list[StoredMessage], question: str, answer: str) -> None:
+    """Add one question and its answer to the conversation, and save it"""
+    conversation.append({"role": "user", "content": question, "timestamp": datetime.now(UTC).isoformat()})
+    conversation.append({"role": "assistant", "content": answer, "timestamp": datetime.now(UTC).isoformat()})
+    save_conversation(session_id, conversation)
+
+
+def stream_llm(conversation: list[StoredMessage], user_message: str, session_id: str) -> Iterator[ServerSentEvent]:
+    """Like call_llm, but yields the answer as `token` events while the model is still writing it"""
+    settings = get_settings()
+    messages = build_messages(conversation, user_message)
+
+    for round_number in range(MAX_TOOL_ROUNDS + 1):
+        # A tool request arrives in fragments, like the text: `state` puts them back together
+        state = ChatCompletionStreamState()
+        with (
+            openrouter_errors(),
+            get_llm_client().chat.completions.create(
+                model=settings.openrouter_model,
+                messages=messages,
+                tools=tools,
+                # After MAX_TOOL_ROUNDS the model has to answer without calling more tools
+                tool_choice="none" if round_number == MAX_TOOL_ROUNDS else "auto",
+                max_tokens=4000,
+                extra_body={"reasoning": {"effort": settings.openrouter_reasoning_effort}},
+                stream=True,
+            ) as stream,
+        ):
+            for chunk in stream:
+                state.handle_chunk(chunk)
+                if chunk.choices and (text := chunk.choices[0].delta.content):
+                    yield ServerSentEvent(event="token", data={"text": text})
+
+        choice = state.current_completion_snapshot.choices[0]
+        if choice.finish_reason != "tool_calls" or not (tool_calls := choice.message.tool_calls):
+            return
+        yield ServerSentEvent(event="status", data={"texts": status_messages.for_tool(tool_calls[0].function.name)})
+        # OpenRouter repeats the role in every piece, and `state` joins them into "assistantassistant..."
+        request = {**choice.message.model_dump(exclude_none=True), "role": "assistant"}
+        messages.append(cast(ChatCompletionAssistantMessageParam, request))
+        messages.extend(handle_tool_calls(list(tool_calls), session_id))
+
+
+def without_stopped(conversation: list[StoredMessage], stopped_question: str | None) -> list[StoredMessage]:
+    """The conversation without the exchange the visitor stopped, if it was saved.
+
+    Usually it wasn't, but the server can finish an answer before the visitor has seen all of it.
+    """
+    if stopped_question and len(conversation) >= 2 and conversation[-2]["content"] == stopped_question:
+        return conversation[:-2]
+    return conversation
+
+
+def stream_answer(question: str, session_id: str, stopped_question: str | None = None) -> Generator[ServerSentEvent]:
+    """Everything the visitor receives for one question: status, token..., then done (or error).
+
+    The 200 status is sent before the first event, so an error can only be reported as an event.
+    """
+    try:
+        yield ServerSentEvent(event="status", data={"texts": status_messages.thinking()})
+        conversation = without_stopped(load_conversation(session_id), stopped_question)
+
+        answer = ""
+        for event in stream_llm(conversation, question, session_id):
+            if event.event == "token":
+                answer += event.data["text"]
+            yield event
+        if not answer:
+            # e.g. the whole token budget was spent on reasoning
+            print("OpenRouter streamed an empty response")
+            raise HTTPException(status_code=502, detail="The AI returned an empty response, please try again")
+
+        # Only a complete answer is saved: an error or a visitor leaving never gets this far
+        save_exchange(session_id, conversation, question, answer)
+        yield ServerSentEvent(event="done", data={"session_id": session_id})
+
+    except HTTPException as e:
+        yield ServerSentEvent(event="error", data={"message": e.detail})
+    except Exception:  # noqa: BLE001 - after the 200, an event is the only way left to report any error
+        # Full details go to the logs (CloudWatch); the visitor only gets a generic message
+        print("Error while streaming an answer:")
+        traceback.print_exc()
+        yield ServerSentEvent(event="error", data={"message": "Something went wrong, please try again"})
 
 
 @app.get("/")
@@ -232,18 +338,7 @@ async def chat(request: ChatRequest) -> ChatResponse:
         # Call the LLM for response
         assistant_response = call_llm(conversation, request.message, session_id)
 
-        # Update conversation history
-        conversation.append({"role": "user", "content": request.message, "timestamp": datetime.now(UTC).isoformat()})
-        conversation.append(
-            {
-                "role": "assistant",
-                "content": assistant_response,
-                "timestamp": datetime.now(UTC).isoformat(),
-            }
-        )
-
-        # Save conversation
-        save_conversation(session_id, conversation)
+        save_exchange(session_id, conversation, request.message, assistant_response)
 
         return ChatResponse(response=assistant_response, session_id=session_id)
 
@@ -254,6 +349,14 @@ async def chat(request: ChatRequest) -> ChatResponse:
         print("Error in chat endpoint:")
         traceback.print_exc()
         raise HTTPException(status_code=500, detail="Something went wrong, please try again") from e
+
+
+# A normal `def`: FastAPI runs it in a separate thread, so waiting for the model doesn't block other visitors
+@app.post("/chat/stream", response_class=EventSourceResponse)
+def chat_stream(request: StreamRequest) -> Iterator[ServerSentEvent]:
+    """Same as /chat, but the answer arrives piece by piece as Server-Sent Events"""
+    session_id = str(request.session_id or uuid.uuid4())
+    yield from stream_answer(request.message, session_id, request.stopped_question)
 
 
 @app.post("/telegram-webhook")

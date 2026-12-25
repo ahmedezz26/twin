@@ -1,5 +1,10 @@
+output "api_url" {
+  description = "URL of the streaming REST API: used by the website and the Telegram webhook"
+  value       = aws_api_gateway_stage.main.invoke_url
+}
+
 output "api_gateway_url" {
-  description = "URL of the API Gateway"
+  description = "URL of the older HTTP API, until it is removed"
   value       = aws_apigatewayv2_api.main.api_endpoint
 }
 

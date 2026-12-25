@@ -84,7 +84,7 @@ jobs:
           terraform workspace select "$ENVIRONMENT"
           {
             echo "cloudfront_url=$(terraform output -raw cloudfront_url)"
-            echo "api_url=$(terraform output -raw api_gateway_url)"
+            echo "api_url=$(terraform output -raw api_url)"
             echo "frontend_bucket=$(terraform output -raw s3_frontend_bucket)"
           } >> "$GITHUB_OUTPUT"
 

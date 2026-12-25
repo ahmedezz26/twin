@@ -93,6 +93,45 @@ def test_failed_telegram_send_does_not_use_up_the_limit(telegram_down):
     assert tools._get_notification_count("session-1") == 0
 
 
+# --- The same question again (e.g. a visitor pressed Stop, then Regenerate) ------------
+
+
+@pytest.mark.parametrize(
+    "again", ["What was your first car?", "what was your  first car", " WHAT WAS YOUR FIRST CAR?! "]
+)
+def test_a_question_still_waiting_for_an_answer_is_not_sent_twice(telegram, again):
+    tools.record_unknown_question("session-1", "What was your first car?")
+
+    result = tools.record_unknown_question("session-2", again)
+
+    assert result == {"status": "success"}  # the visitor hears the same: the question has been passed on
+    assert len(telegram) == 1
+    assert tools._get_notification_count("session-2") == 0
+
+
+def test_a_different_question_is_still_sent(telegram):
+    tools.record_unknown_question("session-1", "What was your first car?")
+    tools.record_unknown_question("session-1", "What was your second car?")
+
+    assert len(telegram) == 2
+
+
+def test_a_question_can_be_sent_again_once_the_first_message_was_answered(telegram):
+    tools.record_unknown_question("session-1", "What was your first car?")
+    knowledge.pop_pending(1001)  # what happens when Ahmed replies
+
+    tools.record_unknown_question("session-1", "What was your first car?")
+
+    assert len(telegram) == 2
+
+
+def test_a_question_that_could_not_be_sent_is_tried_again(telegram_down, monkeypatch):
+    tools.record_unknown_question("session-1", "What was your first car?")
+    monkeypatch.setattr(tools, "send_telegram", lambda text, reply_to_message_id=None: 1001)
+
+    assert tools.record_unknown_question("session-1", "What was your first car?") == {"status": "success"}
+
+
 # --- record_user_details ----------------------------------------------------------
 
 

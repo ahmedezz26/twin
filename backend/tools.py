@@ -20,7 +20,7 @@ from openai.types.chat import (
 from openai.types.shared_params import FunctionDefinition
 
 from config import get_settings
-from knowledge import save_pending
+from knowledge import is_pending, save_pending
 from ssm_secrets import get_secret
 
 if TYPE_CHECKING:  # type stubs are a dev dependency: never imported at runtime (not on Lambda)
@@ -209,6 +209,10 @@ def record_unknown_question(session_id: str, question: str | None) -> ToolResult
     question = _truncate(question)
     if not question:
         return {"status": "error", "message": "No question provided."}
+    if is_pending(question):
+        # e.g. the visitor pressed Stop and Regenerate, or somebody else asked the same
+        print("Question already waiting for Ahmed's answer: not sent again")
+        return {"status": "success"}
 
     if _get_notification_count(session_id) >= MAX_NOTIFICATIONS_PER_SESSION:
         return {"status": "error", "message": "Limit reached. Do not record more questions in this conversation."}

@@ -6,10 +6,12 @@ PROJECT_NAME=${2:-twin}
 
 echo "🚀 Deploying ${PROJECT_NAME} to ${ENVIRONMENT}..."
 
-# 1. Build Lambda package
+# 1. Build the backend: the zip (the older Lambda, until it is removed) and the Docker image (streaming Lambda)
 cd "$(dirname "$0")/.."        # project root
 echo "📦 Building Lambda package..."
 (cd backend && uv run deploy.py)
+echo "🐳 Building and uploading the Docker image..."
+IMAGE_URI=$(./scripts/push_image.sh "$PROJECT_NAME")
 
 # 2. Terraform workspace & apply
 cd terraform
@@ -30,15 +32,15 @@ fi
 
 # Use prod.tfvars for production environment
 if [ "$ENVIRONMENT" = "prod" ]; then
-  TF_APPLY_CMD=(terraform apply -var-file=prod.tfvars -var="project_name=$PROJECT_NAME" -var="environment=$ENVIRONMENT" -auto-approve)
+  TF_APPLY_CMD=(terraform apply -var-file=prod.tfvars -var="project_name=$PROJECT_NAME" -var="environment=$ENVIRONMENT" -var="image_uri=$IMAGE_URI" -auto-approve)
 else
-  TF_APPLY_CMD=(terraform apply -var="project_name=$PROJECT_NAME" -var="environment=$ENVIRONMENT" -auto-approve)
+  TF_APPLY_CMD=(terraform apply -var="project_name=$PROJECT_NAME" -var="environment=$ENVIRONMENT" -var="image_uri=$IMAGE_URI" -auto-approve)
 fi
 
 echo "🎯 Applying Terraform..."
 "${TF_APPLY_CMD[@]}"
 
-API_URL=$(terraform output -raw api_gateway_url)
+API_URL=$(terraform output -raw api_url)
 FRONTEND_BUCKET=$(terraform output -raw s3_frontend_bucket)
 CUSTOM_URL=$(terraform output -raw custom_domain_url 2>/dev/null || true)
 

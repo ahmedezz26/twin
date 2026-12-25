@@ -6,17 +6,30 @@ $ErrorActionPreference = "Stop"
 
 Write-Host "Deploying $ProjectName to $Environment ..." -ForegroundColor Green
 
-# 1. Build Lambda package
+# 1. Build the backend: the zip (the older Lambda, until it is removed) and the Docker image (streaming Lambda)
 Set-Location (Split-Path $PSScriptRoot -Parent)   # project root
 Write-Host "Building Lambda package..." -ForegroundColor Yellow
 Set-Location backend
 uv run deploy.py
 Set-Location ..
 
-# 2. Terraform workspace & apply
-Set-Location terraform
+# The same steps as scripts/push_image.sh, which explains them
+Write-Host "Building and uploading the Docker image..." -ForegroundColor Yellow
 $awsAccountId = aws sts get-caller-identity --query Account --output text
 $awsRegion = if ($env:DEFAULT_AWS_REGION) { $env:DEFAULT_AWS_REGION } else { "eu-north-1" }
+$registry = "$awsAccountId.dkr.ecr.$awsRegion.amazonaws.com"
+$repository = "$ProjectName-backend"
+$tag = "$((Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss'))-$(git rev-parse --short HEAD)"
+aws ecr get-login-password --region $awsRegion | docker login --username AWS --password-stdin $registry
+if ($LASTEXITCODE -ne 0) { throw "Could not log in to ECR" }
+docker buildx build --platform linux/amd64 --provenance=false --sbom=false --push -t "$registry/${repository}:$tag" backend
+if ($LASTEXITCODE -ne 0) { throw "Could not build or upload the image" }
+$digest = aws ecr describe-images --region $awsRegion --repository-name $repository --image-ids imageTag=$tag --query "imageDetails[0].imageDigest" --output text
+if ($digest -notlike "sha256:*") { throw "ECR gave no digest for ${repository}:$tag" }
+$ImageUri = "$registry/$repository@$digest"
+
+# 2. Terraform workspace & apply
+Set-Location terraform
 terraform init -input=false -reconfigure `
   -backend-config="bucket=twin-terraform-state-$awsAccountId" `
   -backend-config="key=$Environment/terraform.tfstate" `
@@ -31,12 +44,12 @@ if (-not (terraform workspace list | Select-String $Environment)) {
 }
 
 if ($Environment -eq "prod") {
-    terraform apply -var-file="prod.tfvars" -var="project_name=$ProjectName" -var="environment=$Environment" -auto-approve
+    terraform apply -var-file="prod.tfvars" -var="project_name=$ProjectName" -var="environment=$Environment" -var="image_uri=$ImageUri" -auto-approve
 } else {
-    terraform apply -var="project_name=$ProjectName" -var="environment=$Environment" -auto-approve
+    terraform apply -var="project_name=$ProjectName" -var="environment=$Environment" -var="image_uri=$ImageUri" -auto-approve
 }
 
-$ApiUrl        = terraform output -raw api_gateway_url
+$ApiUrl        = terraform output -raw api_url
 $FrontendBucket = terraform output -raw s3_frontend_bucket
 try { $CustomUrl = terraform output -raw custom_domain_url } catch { $CustomUrl = "" }
 
