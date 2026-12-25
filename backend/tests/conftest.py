@@ -18,6 +18,7 @@ import config
 # settings built here never read the real .env, and secrets are explicitly empty
 SAFE_DEFAULTS: dict[str, Any] = {
     "_env_file": None,
+    "database_url": None,
     "use_s3": False,
     "s3_bucket": "",
     "knowledge_bucket": "",

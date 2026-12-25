@@ -43,7 +43,10 @@ class Settings(BaseSettings):
     # Browser origins allowed to call the API
     cors_origins: CommaSeparated = ["http://localhost:3000"]
 
-    # Conversation memory and notification counters: local files, or S3 on Lambda
+    # Conversations in PostgreSQL, when this address is set (it contains a password, so it's treated as a secret)
+    database_url: SecretStr | None = None
+
+    # Otherwise conversations, and always the notification counters: local files, or S3 on Lambda
     use_s3: bool = False
     s3_bucket: str = ""
     memory_dir: Path = REPO_DIR / "memory"

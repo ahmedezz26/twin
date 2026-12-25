@@ -62,7 +62,11 @@ jobs:
       - name: Install dependencies exactly as locked
         run: uv sync --directory backend --locked
 
-      # No secrets and no network needed: tests/conftest.py fakes the LLM, Telegram and AWS
+      # The database tests use a real PostgreSQL: the same one as on the laptop, from compose.yaml
+      - name: Start PostgreSQL and wait until it accepts connections
+        run: docker compose up --detach --wait --wait-timeout 60 database
+
+      # No secrets and no internet needed: tests/conftest.py fakes the LLM, Telegram and AWS
       - name: pytest
         run: uv run --directory backend pytest -q --cov
 

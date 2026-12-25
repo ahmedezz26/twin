@@ -1,6 +1,6 @@
 #!/bin/bash
 # Run the twin locally: the backend in Docker (rebuilt when you save a file in backend/) and the frontend dev server.
-# Usage: ./scripts/dev.sh        Ctrl+C stops both and removes the backend container (conversations stay in memory/).
+# Usage: ./scripts/dev.sh        Ctrl+C stops both and removes the backend container (conversations stay in the database).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."        # project root
@@ -20,6 +20,8 @@ trap cleanup EXIT
 # 1. Backend: build, start, and wait until its healthcheck says healthy
 echo "🐳 Starting the backend on http://localhost:8000 ..."
 docker compose up --build --detach --wait
+# Create or update the database's tables (does nothing when they are up to date)
+uv run --directory backend alembic upgrade head
 
 # 2. Rebuild and restart the backend when backend/ changes (in the background, quietly)
 docker compose watch --no-up --quiet &
