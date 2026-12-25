@@ -4,51 +4,13 @@ They use their own database, `twin_test`, built from zero by the migrations: you
 Start PostgreSQL with `docker compose up -d --wait database`. Without it they are skipped, except in CI.
 """
 
-import os
 import uuid
-from pathlib import Path
 
 import psycopg
 import pytest
-from alembic import command
-from alembic.config import Config
-from psycopg import sql
 
 import database
 from tests.test_stream import ask, text_stream
-
-SERVER_URL = os.environ.get("TEST_DATABASE_SERVER", "postgresql://twin:local-only@127.0.0.1:5432")
-TEST_URL = f"{SERVER_URL}/twin_test"
-
-
-@pytest.fixture(scope="session")
-def migrated_database():
-    """An empty `twin_test` database with our tables, created by the same migrations as everywhere else."""
-    try:
-        admin = psycopg.connect(f"{SERVER_URL}/postgres", autocommit=True, connect_timeout=3)
-    except psycopg.OperationalError as e:
-        if os.environ.get("CI"):
-            raise  # in CI a missing database is a mistake, not a reason to skip
-        pytest.skip(f"PostgreSQL isn't running: {e}")
-
-    with admin:
-        name = sql.Identifier("twin_test")
-        admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(name))
-        admin.execute(sql.SQL("CREATE DATABASE {}").format(name))
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setenv("DATABASE_URL", TEST_URL)
-            command.upgrade(Config(toml_file=Path(__file__).parents[1] / "pyproject.toml"), "head")
-        yield
-        admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(name))
-
-
-@pytest.fixture
-def chats(migrated_database, settings):
-    """The twin switched to PostgreSQL, with empty tables. Use it to look into the database directly."""
-    settings.database_url = TEST_URL
-    with psycopg.connect(TEST_URL, autocommit=True) as connection:
-        connection.execute("TRUNCATE conversations CASCADE")
-        yield connection
 
 
 def new_id():

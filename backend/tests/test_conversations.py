@@ -1,0 +1,160 @@
+"""Tests for the sidebar's endpoints: list my conversations, open one, delete one.
+
+The most important ones prove that nobody reaches a conversation that isn't theirs (IDOR).
+"""
+
+import uuid
+
+import pytest
+
+import database
+from tests.test_stream import ask, text_stream
+
+
+@pytest.fixture
+def anna(chats, settings):
+    """Requests are made as Anna (see auth.py)."""
+    settings.pretend_user = "anna"
+
+
+def save(user_id, question="Q", answer="A", conversation_id=None):
+    conversation_id = conversation_id or str(uuid.uuid4())
+    database.save_exchange(conversation_id, question, answer, user_id=user_id)
+    return conversation_id
+
+
+# --- List ----------------------------------------------------------------------------
+
+
+def test_list_shows_only_my_conversations_newest_first(client, anna):
+    first = save("anna", "What is ACC?")
+    second = save("anna", "Do you know Python?")
+    save("ben", "Ben's secret")
+    save(None, "Someone who isn't signed in")
+    save("anna", "And radar?", conversation_id=first)  # moves the first one back to the top
+
+    response = client.get("/conversations")
+
+    assert response.status_code == 200
+    assert [(c["id"], c["title"]) for c in response.json()] == [
+        (first, "What is ACC?"),
+        (second, "Do you know Python?"),
+    ]
+
+
+def test_list_is_empty_for_a_new_user(client, anna):
+    assert client.get("/conversations").json() == []
+
+
+def test_long_first_question_gives_a_short_title(client, anna):
+    save("anna", "Tell me\n\neverything " + "about ACC " * 50)
+
+    [conversation] = client.get("/conversations").json()
+
+    assert conversation["title"].startswith("Tell me everything about ACC")
+    assert len(conversation["title"]) <= 60
+
+
+# --- Open ----------------------------------------------------------------------------
+
+
+def test_open_returns_the_messages_in_order(client, anna):
+    chat = save("anna", "What is ACC?", "Adaptive Cruise Control.")
+
+    response = client.get(f"/conversations/{chat}")
+
+    assert response.status_code == 200
+    assert [(m["role"], m["content"]) for m in response.json()["messages"]] == [
+        ("user", "What is ACC?"),
+        ("assistant", "Adaptive Cruise Control."),
+    ]
+
+
+# --- Delete --------------------------------------------------------------------------
+
+
+def test_delete_removes_the_conversation_and_its_messages(client, anna, chats):
+    chat = save("anna")
+
+    assert client.delete(f"/conversations/{chat}").status_code == 204
+
+    assert client.get(f"/conversations/{chat}").status_code == 404
+    assert chats.execute("SELECT count(*) FROM messages").fetchone() == (0,)
+
+
+# --- Not mine: always the same 404, so nobody can find out which ids exist ------------------
+
+
+@pytest.mark.parametrize("owner", ["ben", None])
+def test_a_conversation_that_is_not_mine_looks_like_it_does_not_exist(client, anna, owner):
+    not_mine = save(owner, "Private")
+    missing = str(uuid.uuid4())
+
+    for method in ("GET", "DELETE"):
+        response = client.request(method, f"/conversations/{not_mine}")
+        assert response.status_code == 404
+        assert response.json() == client.request(method, f"/conversations/{missing}").json()
+
+    assert len(database.load_conversation(not_mine, owner)) == 2  # still there
+
+
+def test_nobody_can_continue_someone_elses_conversation(client, anna, llm):
+    bens = save("ben", "Private question", "Private answer")
+
+    events = ask(client, "What did I ask before?", session_id=bens)
+
+    assert events[-1] == ("error", {"message": "Conversation not found"})
+    assert llm.calls == []  # Ben's messages never reached the model
+    assert len(database.load_conversation(bens, "ben")) == 2
+
+
+def test_a_visitor_without_a_user_cannot_continue_an_owned_conversation(client, chats, llm):
+    annas = save("anna")
+
+    assert ask(client, "Hi", session_id=annas)[-1] == ("error", {"message": "Conversation not found"})
+    assert client.post("/chat", json={"message": "Hi", "session_id": annas}).status_code == 404
+    assert llm.calls == []
+
+
+def test_saving_into_someone_elses_conversation_is_refused(chats):
+    bens = save("ben")
+
+    with pytest.raises(database.NotYourConversationError):
+        save("anna", conversation_id=bens)
+
+    assert len(database.load_conversation(bens, "ben")) == 2
+
+
+# --- Chatting with and without a user ---------------------------------------------------------
+
+
+def test_a_users_chat_appears_in_the_list(client, anna, llm):
+    llm.answers = [text_stream("Yes."), text_stream("Ten years.")]
+
+    chat = ask(client, "Do you know Python?")[-1][1]["session_id"]
+    ask(client, "Since when?", session_id=chat)
+
+    assert [c["title"] for c in client.get("/conversations").json()] == ["Do you know Python?"]
+    assert len(client.get(f"/conversations/{chat}").json()["messages"]) == 4
+
+
+def test_without_a_user_chatting_works_but_the_history_is_closed(client, chats, llm):
+    llm.answers = [text_stream("Hello."), text_stream("Again.")]
+    chat = ask(client, "Hi")[-1][1]["session_id"]
+    assert ask(client, "Hi again", session_id=chat)[-1][0] == "done"
+
+    assert client.get("/conversations").status_code == 401
+    assert client.get(f"/conversations/{chat}").status_code == 401
+    assert client.delete(f"/conversations/{chat}").status_code == 401
+
+
+def test_the_old_endpoint_without_an_owner_check_is_gone(client, chats):
+    assert client.get(f"/conversation/{save('anna')}").status_code == 404
+
+
+def test_the_browser_may_send_delete_requests(client):
+    response = client.options(
+        "/conversations/x", headers={"Origin": "http://localhost:3000", "Access-Control-Request-Method": "DELETE"}
+    )
+
+    assert response.status_code == 200

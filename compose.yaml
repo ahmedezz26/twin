@@ -20,6 +20,8 @@ services:
     # Conversations go to the database below ("database" is its name inside Docker)
     environment:
       DATABASE_URL: postgresql://twin:local-only@database:5432/twin
+      # Until there is a real sign-in, everyone on this laptop is this user (the app refuses to start with it on Lambda)
+      PRETEND_USER: local-user
     depends_on:
       database:
         condition: service_healthy

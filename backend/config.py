@@ -46,6 +46,11 @@ class Settings(BaseSettings):
     # Conversations in PostgreSQL, when this address is set (it contains a password, so it's treated as a secret)
     database_url: SecretStr | None = None
 
+    # Laptop only: act as this signed-in user, until there is a real sign-in (see auth.py)
+    pretend_user: str = ""
+    # Lambda always sets this variable, so it tells us where we run
+    aws_lambda_function_name: str = ""
+
     # Otherwise conversations, and always the notification counters: local files, or S3 on Lambda
     use_s3: bool = False
     s3_bucket: str = ""
@@ -69,6 +74,15 @@ class Settings(BaseSettings):
     def _s3_needs_a_bucket(self) -> "Settings":
         if self.use_s3 and not self.s3_bucket:
             raise ValueError("USE_S3=true requires S3_BUCKET to be set")
+        return self
+
+    @model_validator(mode="after")
+    def _pretend_user_only_on_a_laptop(self) -> "Settings":
+        # Everyone would be the same user and see the same private history: better not to start at all
+        if self.pretend_user and self.aws_lambda_function_name:
+            raise ValueError("PRETEND_USER is for local development and must never be set on Lambda")
+        if self.pretend_user and not self.database_url:
+            raise ValueError("PRETEND_USER requires DATABASE_URL: only the database knows who owns a conversation")
         return self
 
 

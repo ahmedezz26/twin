@@ -6,11 +6,17 @@ Safety rules for the whole suite:
 - any attempt to open a real network connection fails the test
 """
 
+import os
 import socket
+from pathlib import Path
 from typing import Any
 
+import psycopg
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi.testclient import TestClient
+from psycopg import sql
 
 import config
 
@@ -19,6 +25,7 @@ import config
 SAFE_DEFAULTS: dict[str, Any] = {
     "_env_file": None,
     "database_url": None,
+    "pretend_user": "",
     "use_s3": False,
     "s3_bucket": "",
     "knowledge_bucket": "",
@@ -129,3 +136,39 @@ def telegram(monkeypatch):
     monkeypatch.setattr(tools, "send_telegram", fake_send)
     monkeypatch.setattr(server, "send_telegram", fake_send)
     return sent
+
+
+# --- A real PostgreSQL, for the tests that ask for the `chats` fixture ---
+
+SERVER_URL = os.environ.get("TEST_DATABASE_SERVER", "postgresql://twin:local-only@127.0.0.1:5432")
+TEST_URL = f"{SERVER_URL}/twin_test"
+
+
+@pytest.fixture(scope="session")
+def migrated_database():
+    """An empty `twin_test` database with our tables, created by the same migrations as everywhere else."""
+    try:
+        admin = psycopg.connect(f"{SERVER_URL}/postgres", autocommit=True, connect_timeout=3)
+    except psycopg.OperationalError as e:
+        if os.environ.get("CI"):
+            raise  # in CI a missing database is a mistake, not a reason to skip
+        pytest.skip(f"PostgreSQL isn't running: {e}")
+
+    with admin:
+        name = sql.Identifier("twin_test")
+        admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(name))
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(name))
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("DATABASE_URL", TEST_URL)
+            command.upgrade(Config(toml_file=Path(__file__).parents[1] / "pyproject.toml"), "head")
+        yield
+        admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(name))
+
+
+@pytest.fixture
+def chats(migrated_database, settings):
+    """The twin switched to PostgreSQL, with empty tables. Use it to look into the database directly."""
+    settings.database_url = TEST_URL
+    with psycopg.connect(TEST_URL, autocommit=True) as connection:
+        connection.execute("TRUNCATE conversations CASCADE")
+        yield connection

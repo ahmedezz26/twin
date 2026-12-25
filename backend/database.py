@@ -7,11 +7,16 @@ Values are always passed separately from the SQL (the %s), never glued into it:
 that way a visitor's message can only ever be text, never a command (SQL injection).
 """
 
+import textwrap
 from typing import Any, Literal, TypedDict
 
 import psycopg
 
 from config import get_settings
+
+MAX_TITLE_LENGTH = 60
+# The sidebar shows the newest ones; older ones stay saved
+MAX_LISTED_CONVERSATIONS = 100
 
 
 class StoredMessage(TypedDict):
@@ -22,6 +27,18 @@ class StoredMessage(TypedDict):
     timestamp: str
 
 
+class ConversationSummary(TypedDict):
+    """One line of the sidebar"""
+
+    id: str
+    title: str | None
+    updated_at: str
+
+
+class NotYourConversationError(Exception):
+    """The conversation belongs to someone else"""
+
+
 def _connect() -> psycopg.Connection[tuple[Any, ...]]:
     """A connection for one `with` block: everything in the block is saved together, or nothing if there is an error"""
     url = get_settings().database_url
@@ -30,24 +47,76 @@ def _connect() -> psycopg.Connection[tuple[Any, ...]]:
     return psycopg.connect(url.get_secret_value(), connect_timeout=5)
 
 
-def load_conversation(conversation_id: str) -> list[StoredMessage]:
-    """The messages of one conversation, oldest first (empty if it doesn't exist yet)"""
+def list_conversations(user_id: str) -> list[ConversationSummary]:
+    """This user's conversations, newest first"""
     with _connect() as connection:
         rows = connection.execute(
-            "SELECT role, content, created_at FROM messages WHERE conversation_id = %s ORDER BY id",
-            [conversation_id],
+            "SELECT id, title, updated_at FROM conversations WHERE user_id = %s ORDER BY updated_at DESC LIMIT %s",
+            [user_id, MAX_LISTED_CONVERSATIONS],
         ).fetchall()
+    return [{"id": str(id_), "title": title, "updated_at": at.isoformat()} for id_, title, at in rows]
+
+
+def open_conversation(conversation_id: str, user_id: str) -> list[StoredMessage] | None:
+    """The messages of this user's conversation; None if it doesn't exist or isn't theirs"""
+    with _connect() as connection:
+        mine = connection.execute(
+            "SELECT 1 FROM conversations WHERE id = %s AND user_id = %s", [conversation_id, user_id]
+        ).fetchone()
+        return _messages(connection, conversation_id) if mine else None
+
+
+def delete_conversation(conversation_id: str, user_id: str) -> bool:
+    """Delete this user's conversation, with its messages; False if it doesn't exist or isn't theirs"""
+    with _connect() as connection:
+        deleted = connection.execute(
+            "DELETE FROM conversations WHERE id = %s AND user_id = %s", [conversation_id, user_id]
+        )
+        return deleted.rowcount == 1
+
+
+def load_conversation(conversation_id: str, user_id: str | None = None) -> list[StoredMessage]:
+    """What was said before, to continue a conversation (empty if it doesn't exist yet).
+
+    A conversation without an owner can be continued by whoever knows its random id, like before there were users.
+    """
+    with _connect() as connection:
+        row = connection.execute("SELECT user_id FROM conversations WHERE id = %s", [conversation_id]).fetchone()
+        if row and row[0] not in (None, user_id):
+            raise NotYourConversationError
+        return _messages(connection, conversation_id)
+
+
+def _messages(connection: psycopg.Connection[tuple[Any, ...]], conversation_id: str) -> list[StoredMessage]:
+    """The messages of one conversation, oldest first. The caller has checked who is asking."""
+    rows = connection.execute(
+        "SELECT role, content, created_at FROM messages WHERE conversation_id = %s ORDER BY id",
+        [conversation_id],
+    ).fetchall()
     return [{"role": role, "content": content, "timestamp": at.isoformat()} for role, content, at in rows]
 
 
-def save_exchange(conversation_id: str, question: str, answer: str, stopped_question: str | None = None) -> None:
+def save_exchange(
+    conversation_id: str,
+    question: str,
+    answer: str,
+    stopped_question: str | None = None,
+    user_id: str | None = None,
+) -> None:
     """Add one question and its answer. If the visitor stopped the previous answer, this exchange replaces it."""
     with _connect() as connection:
-        # A new conversation gets a row; an existing one moves to the top of the list
-        connection.execute(
-            "INSERT INTO conversations (id) VALUES (%s) ON CONFLICT (id) DO UPDATE SET updated_at = now()",
-            [conversation_id],
+        # A new conversation gets a row, titled after its first question; an existing one moves to the top of the list.
+        # The WHERE checks the owner again: nobody writes into someone else's conversation
+        saved = connection.execute(
+            """
+            INSERT INTO conversations (id, user_id, title) VALUES (%s, %s, %s)
+            ON CONFLICT (id) DO UPDATE SET updated_at = now()
+            WHERE conversations.user_id IS NULL OR conversations.user_id = EXCLUDED.user_id
+            """,
+            [conversation_id, user_id, _title(question)],
         )
+        if saved.rowcount == 0:
+            raise NotYourConversationError
         if stopped_question:
             _delete_stopped(connection, conversation_id, _clean(stopped_question))
         for role, content in (("user", question), ("assistant", answer)):
@@ -65,6 +134,11 @@ def _delete_stopped(connection: psycopg.Connection[tuple[Any, ...]], conversatio
     ).fetchall()
     if len(last_two) == 2 and last_two[1][1] == question:
         connection.execute("DELETE FROM messages WHERE id = ANY(%s)", [[row[0] for row in last_two]])
+
+
+def _title(question: str) -> str:
+    """The first question on one line, cut to fit the sidebar"""
+    return textwrap.shorten(_clean(question), MAX_TITLE_LENGTH, placeholder="...")
 
 
 def _clean(text: str) -> str:

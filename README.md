@@ -97,6 +97,7 @@ flowchart LR
 │   ├── resources.py           # Loads resume, LinkedIn, summary, facts and style from data/
 │   ├── tools.py               # LLM tools, Telegram sender, per-session notification limit
 │   ├── knowledge.py           # Learned Q&A store (S3 in AWS, local folder in development)
+│   ├── auth.py                # Who is asking: a pretend user in local development, no sign-in yet
 │   ├── database.py            # Conversations in PostgreSQL (local development for now): all the SQL
 │   ├── migrations/            # Alembic migrations that create the database tables
 │   ├── ssm_secrets.py         # Reads secrets from .env locally or SSM Parameter Store on Lambda
@@ -291,7 +292,7 @@ TELEGRAM_CHAT_ID=...
 TELEGRAM_WEBHOOK_SECRET=any-random-value-for-local-testing
 ```
 
-Locally, conversations are stored in a PostgreSQL container (AWS still uses S3), notification counters in `memory/` and learned Q&A in `knowledge/`. Both folders are git-ignored.
+Locally, conversations are stored in a PostgreSQL container (AWS still uses S3), notification counters in `memory/` and learned Q&A in `knowledge/`. Both folders are git-ignored. The page also shows a sidebar with past chats. There is no sign-in yet, so everyone on the machine is the same pretend user (`PRETEND_USER` in `compose.yaml`); the live site has no sidebar, and the backend refuses to start on Lambda with a pretend user.
 
 **Quick start (Docker)**
 
