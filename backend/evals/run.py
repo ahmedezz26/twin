@@ -39,7 +39,7 @@ from evals.judge import EXPLAINER_MODEL, JEV_MODEL, Judge
 if TYPE_CHECKING:
     from openai.types.chat import ChatCompletion, ChatCompletionMessageParam
 
-    from server import StoredMessage
+    from database import StoredMessage
     from tools import ToolResult
 
 EVALS_DIR = Path(__file__).parent

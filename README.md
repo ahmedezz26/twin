@@ -97,13 +97,15 @@ flowchart LR
 │   ├── resources.py           # Loads resume, LinkedIn, summary, facts and style from data/
 │   ├── tools.py               # LLM tools, Telegram sender, per-session notification limit
 │   ├── knowledge.py           # Learned Q&A store (S3 in AWS, local folder in development)
+│   ├── database.py            # Conversations in PostgreSQL (local development for now): all the SQL
+│   ├── migrations/            # Alembic migrations that create the database tables
 │   ├── ssm_secrets.py         # Reads secrets from .env locally or SSM Parameter Store on Lambda
 │   ├── status_messages.py     # Playful "working on it" lines shown while an answer streams
 │   ├── Dockerfile             # Backend image, the same on a laptop, in CI and on Lambda (uv, multi-stage, non-root)
 │   ├── .dockerignore          # Allowlist of what goes into the image (never .env)
 │   ├── pyproject.toml         # Dependencies and Ruff, mypy and pytest settings
 │   ├── uv.lock                # Exact locked versions
-│   ├── tests/                 # pytest suite (no network, no secrets)
+│   ├── tests/                 # pytest suite (no internet, no secrets; the database tests need the local PostgreSQL)
 │   ├── evals/                 # Behaviour evals: cases.yaml, run.py, judge.py, baseline.json
 │   └── data/                  # Source of truth for the twin's knowledge
 ├── frontend/
@@ -126,7 +128,7 @@ flowchart LR
 │   ├── destroy.sh / .ps1      # Empty buckets and terraform destroy
 │   ├── dev.sh                 # Local development: backend in Docker + frontend dev server
 │   └── set_telegram_webhook.sh# Point the Telegram bot at an environment's API
-├── compose.yaml               # Local backend container: ports, .env, memory/knowledge folders, healthcheck, watch
+├── compose.yaml               # Local backend and PostgreSQL containers: ports, .env, data, healthchecks, watch
 ├── .pre-commit-config.yaml    # Local hooks: Ruff and mypy on commit, pytest on push
 └── .github/
     ├── dependabot.yml         # Weekly updates for the pinned actions and Docker images
@@ -289,7 +291,7 @@ TELEGRAM_CHAT_ID=...
 TELEGRAM_WEBHOOK_SECRET=any-random-value-for-local-testing
 ```
 
-Locally, conversation memory is stored in `memory/` and learned Q&A in `knowledge/`. Both folders are git-ignored.
+Locally, conversations are stored in a PostgreSQL container (AWS still uses S3), notification counters in `memory/` and learned Q&A in `knowledge/`. Both folders are git-ignored.
 
 **Quick start (Docker)**
 
@@ -297,7 +299,7 @@ Locally, conversation memory is stored in `memory/` and learned Q&A in `knowledg
 ./scripts/dev.sh                      # backend in Docker on :8000, frontend on :3000; Ctrl+C stops both
 ```
 
-The script starts the backend with Docker Compose, waits until its healthcheck passes, rebuilds it when a file in `backend/` changes (`docker compose watch`), and runs the frontend dev server. To run only the backend container: `docker compose up --watch`. Secrets come from `.env` at run time and are never built into the image.
+The script starts the backend with Docker Compose, waits until its healthcheck passes, creates or updates the database tables, rebuilds the backend when a file in `backend/` changes (`docker compose watch`), and runs the frontend dev server. To run only the containers: `docker compose up --watch`, and once after a new migration `uv run --directory backend alembic upgrade head`. To look into the database: `docker compose exec database psql -U twin`. Secrets come from `.env` at run time and are never built into the image.
 
 **Backend without Docker**
 
@@ -321,7 +323,7 @@ The same checks run in CI on every pull request. Install the local hooks once pe
 ```bash
 uv run --project backend pre-commit install                # Ruff + mypy on commit, pytest on push
 uv run --project backend pre-commit run --all-files        # run the commit hooks on demand
-uv run --directory backend pytest -q                       # tests only
+uv run --directory backend pytest -q                       # tests only (database tests are skipped if PostgreSQL isn't running)
 ```
 
 **Evals**

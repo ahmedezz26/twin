@@ -6,7 +6,7 @@ import uuid
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Literal, TypedDict, cast
+from typing import TYPE_CHECKING, Literal, cast
 from uuid import UUID
 
 import boto3
@@ -19,9 +19,11 @@ from openai.lib.streaming.chat import ChatCompletionStreamState
 from openai.types.chat import ChatCompletion, ChatCompletionAssistantMessageParam, ChatCompletionMessageParam
 from pydantic import BaseModel, Field
 
+import database
 import status_messages
 from config import get_settings
 from context import prompt
+from database import StoredMessage
 from knowledge import add_qa, pop_pending
 from ssm_secrets import get_secret
 from tools import get_telegram_chat_id, handle_tool_calls, send_telegram, tools
@@ -78,14 +80,6 @@ class ChatResponse(BaseModel):
     session_id: str
 
 
-class StoredMessage(TypedDict):
-    """One message of a conversation, as saved in memory (local file or S3)."""
-
-    role: Literal["user", "assistant"]
-    content: str
-    timestamp: str
-
-
 # Memory management functions
 def get_memory_path(session_id: str) -> str:
     return f"{session_id}.json"
@@ -94,6 +88,8 @@ def get_memory_path(session_id: str) -> str:
 def load_conversation(session_id: str) -> list[StoredMessage]:
     """Load conversation history from storage"""
     settings = get_settings()
+    if settings.database_url:
+        return database.load_conversation(session_id)
     if settings.use_s3:
         try:
             response = _s3().get_object(Bucket=settings.s3_bucket, Key=get_memory_path(session_id))
@@ -112,7 +108,7 @@ def load_conversation(session_id: str) -> list[StoredMessage]:
 
 
 def save_conversation(session_id: str, messages: list[StoredMessage]) -> None:
-    """Save conversation history to storage"""
+    """Save conversation history to a file or S3 (with a database, save_exchange adds rows instead)"""
     settings = get_settings()
     if settings.use_s3:
         _s3().put_object(
@@ -225,8 +221,18 @@ def call_llm(conversation: list[StoredMessage], user_message: str, session_id: s
     return content
 
 
-def save_exchange(session_id: str, conversation: list[StoredMessage], question: str, answer: str) -> None:
+def save_exchange(
+    session_id: str,
+    conversation: list[StoredMessage],
+    question: str,
+    answer: str,
+    stopped_question: str | None = None,
+) -> None:
     """Add one question and its answer to the conversation, and save it"""
+    if get_settings().database_url:
+        database.save_exchange(session_id, question, answer, stopped_question)
+        return
+    # A file holds the whole conversation, already without the stopped exchange, and is written again each time
     conversation.append({"role": "user", "content": question, "timestamp": datetime.now(UTC).isoformat()})
     conversation.append({"role": "assistant", "content": answer, "timestamp": datetime.now(UTC).isoformat()})
     save_conversation(session_id, conversation)
@@ -298,7 +304,7 @@ def stream_answer(question: str, session_id: str, stopped_question: str | None =
             raise HTTPException(status_code=502, detail="The AI returned an empty response, please try again")
 
         # Only a complete answer is saved: an error or a visitor leaving never gets this far
-        save_exchange(session_id, conversation, question, answer)
+        save_exchange(session_id, conversation, question, answer, stopped_question)
         yield ServerSentEvent(event="done", data={"session_id": session_id})
 
     except HTTPException as e:
@@ -312,11 +318,12 @@ def stream_answer(question: str, session_id: str, stopped_question: str | None =
 
 @app.get("/")
 async def root() -> dict[str, object]:
+    settings = get_settings()
     return {
         "message": "AI Digital Twin API (Powered by OpenRouter)",
         "memory_enabled": True,
-        "storage": "S3" if get_settings().use_s3 else "local",
-        "ai_model": get_settings().openrouter_model,
+        "storage": "PostgreSQL" if settings.database_url else "S3" if settings.use_s3 else "local",
+        "ai_model": settings.openrouter_model,
     }
 
 

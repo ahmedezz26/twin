@@ -1,7 +1,8 @@
 # Local development: the twin's backend in Docker, on http://localhost:8000
 #   docker compose up --watch   start, and rebuild + restart the backend when you save a file in backend/
 #   Ctrl+C                       stop
-#   docker compose down          remove the container (conversations stay in ./memory on the Mac)
+#   docker compose down          remove the containers (the conversations stay in the database's volume)
+#   docker compose exec database psql -U twin    open the database and type SQL (\q to leave)
 # The frontend keeps running on the Mac: cd frontend && npm run dev
 name: twin
 
@@ -16,7 +17,13 @@ services:
     env_file:
       - path: .env
         required: false
-    # Conversations and learned answers are kept on the Mac, so they survive the container
+    # Conversations go to the database below ("database" is its name inside Docker)
+    environment:
+      DATABASE_URL: postgresql://twin:local-only@database:5432/twin
+    depends_on:
+      database:
+        condition: service_healthy
+    # Notification counters (memory/) and learned answers are kept on the Mac, so they survive the container
     volumes:
       - ./memory:/app/memory
       - ./knowledge:/app/knowledge
@@ -32,3 +39,26 @@ services:
         # The layer cache keeps that to seconds, and you run the same image you'd ship.
         - action: rebuild
           path: ./backend
+
+  # PostgreSQL. Its tables are created by the migrations: uv run --directory backend alembic upgrade head
+  database:
+    image: postgres:18
+    # Only this Mac can reach it, like the backend. The migrations and the tests connect here.
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: twin
+      # Not a secret: only this Mac can reach the database, and the live twin never uses this password
+      POSTGRES_PASSWORD: local-only
+    # Docker keeps the data here, so it survives `docker compose down` (but not `docker compose down --volumes`)
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "twin"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  database:
