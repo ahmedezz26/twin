@@ -369,7 +369,7 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | `project_name` | `twin` | Resource name prefix |
 | `environment` | `dev` | `dev`, `test` or `prod` |
 | `openrouter_model` | `openai/gpt-5-mini` | OpenRouter model ID |
-| `openrouter_reasoning_effort` | `medium` | `minimal`, `low`, `medium` or `high` |
+| `openrouter_reasoning_effort` | `low` | `minimal`, `low`, `medium` or `high` |
 | `lambda_timeout` | `60` | Lambda timeout in seconds |
 | `api_throttle_burst_limit` | `10` | API Gateway burst limit |
 | `api_throttle_rate_limit` | `5` | API Gateway requests per second |

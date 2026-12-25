@@ -38,7 +38,7 @@ class Settings(BaseSettings):
 
     # OpenRouter
     openrouter_model: str = "openai/gpt-5-mini"
-    openrouter_reasoning_effort: Literal["minimal", "low", "medium", "high"] = "medium"  # same as production
+    openrouter_reasoning_effort: Literal["minimal", "low", "medium", "high"] = "low"  # same as production
 
     # Browser origins allowed to call the API
     cors_origins: CommaSeparated = ["http://localhost:3000"]
