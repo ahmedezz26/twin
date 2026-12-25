@@ -86,15 +86,17 @@ if (-not (Test-Path $lambdaZip)) {
     Remove-Item $dummyFile
 }
 
-# Run terraform destroy with auto-approve
+# Run terraform destroy with auto-approve. Terraform asks for image_uri even to destroy; its value is not used.
 if ($Environment -eq "prod" -and (Test-Path "prod.tfvars")) {
     terraform destroy -var-file=prod.tfvars `
                      -var="project_name=$ProjectName" `
                      -var="environment=$Environment" `
+                     -var="image_uri=unused" `
                      -auto-approve
 } else {
     terraform destroy -var="project_name=$ProjectName" `
                      -var="environment=$Environment" `
+                     -var="image_uri=unused" `
                      -auto-approve
 }
 if ($LASTEXITCODE -ne 0) {
@@ -107,6 +109,7 @@ Write-Host ""
 Write-Host "Kept on purpose (not managed by this environment):" -ForegroundColor Cyan
 Write-Host "   - Learned Q&A in s3://$ProjectName-knowledge-$awsAccountId" -ForegroundColor White
 Write-Host "   - Secrets in SSM Parameter Store (/$ProjectName/...)" -ForegroundColor White
+Write-Host "   - Backend images in the ECR repository $ProjectName-backend" -ForegroundColor White
 Write-Host ""
 Write-Host "The Telegram webhook still points at the deleted API. After deploying again, run:" -ForegroundColor Cyan
 Write-Host "   ./scripts/set_telegram_webhook.sh $Environment" -ForegroundColor White

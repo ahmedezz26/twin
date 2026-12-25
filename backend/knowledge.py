@@ -6,11 +6,15 @@ everything is stored as files in the repo's knowledge/ folder instead.
 
 Layout:
   pending/<telegram_message_id>.json   questions waiting for Ahmed's reply
+  asked/<hash of the question>.json    which Telegram message a question was sent in, to not send it twice
   qa/<timestamp>-<uuid>.json           answered questions (one object per entry, so saves never overwrite each other)
+If a question was answered more than once, the newest answer counts.
 """
 
+import hashlib
 import json
 import os
+import re
 import time
 import uuid
 from collections.abc import Mapping
@@ -116,6 +120,21 @@ def _list_keys(prefix: str) -> list[str]:
     return sorted(prefix + name for name in os.listdir(folder) if name.endswith(".json"))
 
 
+def _same_question(question: str) -> str:
+    """The question without capitals, punctuation and extra spaces: equal for two copies of one question"""
+    return " ".join(re.findall(r"\w+", question.lower()))
+
+
+def _asked_key(question: str) -> str:
+    return f"asked/{hashlib.sha256(_same_question(question).encode()).hexdigest()}.json"
+
+
+def is_pending(question: str) -> bool:
+    """Was this question already sent to Ahmed, and is it still waiting for his reply?"""
+    asked = _get(_asked_key(question))
+    return asked is not None and _get(f"pending/{asked['telegram_message_id']}.json") is not None
+
+
 def save_pending(telegram_message_id: int, question: str, session_id: str) -> None:
     """Remember which question a Telegram notification was about, so a reply to it can be matched exactly"""
     pending: PendingQuestion = {
@@ -124,6 +143,7 @@ def save_pending(telegram_message_id: int, question: str, session_id: str) -> No
         "asked_at": datetime.now(UTC).isoformat(),
     }
     _put(f"pending/{telegram_message_id}.json", pending)
+    _put(_asked_key(question), {"telegram_message_id": telegram_message_id})
 
 
 def pop_pending(telegram_message_id: int) -> PendingQuestion | None:
@@ -146,14 +166,16 @@ def add_qa(question: str, answer: str) -> None:
 
 
 def list_qa() -> list[QAEntry]:
-    """All answered questions, oldest first (cached for CACHE_SECONDS)"""
+    """All answered questions, oldest first, one answer per question (cached for CACHE_SECONDS)"""
     global _qa_cache, _qa_cache_time
     if _qa_cache is not None and time.monotonic() - _qa_cache_time < CACHE_SECONDS:
         return _qa_cache
 
     try:
         entries = [_get(key) for key in _list_keys("qa/")]
-        _qa_cache = [cast(QAEntry, entry) for entry in entries if entry]
+        # Oldest first, so a newer answer to the same question replaces the older one
+        newest = {_same_question(entry["question"]): cast(QAEntry, entry) for entry in entries if entry}
+        _qa_cache = list(newest.values())
     except ClientError as e:
         # Answer without learned Q&A rather than failing the whole chat
         print(f"Could not load Q&A knowledge: {e.response['Error']['Code']}")

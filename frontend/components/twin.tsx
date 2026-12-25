@@ -1,13 +1,19 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { Send, Bot, User } from 'lucide-react';
+import { RotateCcw, Send, Square, Bot, User } from 'lucide-react';
+import StatusLine from '@/components/status-line';
+import { pace, streamChat } from '@/lib/chat-stream';
+
+// How fast an answer is shown. Lower is slower; the model itself writes about 1000 characters per second
+const CHARACTERS_PER_SECOND = 250;
 
 interface Message {
     id: string;
     role: 'user' | 'assistant';
     content: string;
     timestamp: Date;
+    stoppedQuestion?: string; // the visitor pressed Stop: the question this incomplete answer belongs to
 }
 
 export default function Twin() {
@@ -15,22 +21,24 @@ export default function Twin() {
     const [input, setInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [sessionId, setSessionId] = useState<string>('');
+    // The "working on it" lines; null once the answer itself is being written
+    const [statusTexts, setStatusTexts] = useState<string[] | null>(null);
+    const abortRef = useRef<AbortController | null>(null);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
 
-    const scrollToBottom = () => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    };
-
     useEffect(() => {
-        scrollToBottom();
-    }, [messages]);
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, [messages, statusTexts]);
 
-    const sendMessage = async () => {
+    // Leaving the page stops the answer too
+    useEffect(() => () => abortRef.current?.abort(), []);
+
+    const sendMessage = () => {
         if (!input.trim() || isLoading) return;
 
         const userMessage: Message = {
-            id: Date.now().toString(),
+            id: crypto.randomUUID(),
             role: 'user',
             content: input,
             timestamp: new Date(),
@@ -38,47 +46,68 @@ export default function Twin() {
 
         setMessages(prev => [...prev, userMessage]);
         setInput('');
+        void answerQuestion(input);
+    };
+
+    // Asks the stopped question again: its half answer goes away, the question stays where it is
+    const regenerate = (stopped: Message) => {
+        if (!stopped.stoppedQuestion || isLoading) return;
+        setMessages(prev => prev.filter(m => m.id !== stopped.id));
+        void answerQuestion(stopped.stoppedQuestion);
+    };
+
+    const answerQuestion = async (question: string) => {
         setIsLoading(true);
+        setStatusTexts([]);
+
+        const abort = new AbortController();
+        abortRef.current = abort;
+        const answerId = crypto.randomUUID();
+        let answer = '';
+        let finished = false;
+
+        // The answer's bubble appears with its first words and is replaced by a longer one with every piece
+        const showAnswer = (stoppedQuestion?: string) =>
+            setMessages(prev => [
+                ...prev.filter(m => m.id !== answerId),
+                { id: answerId, role: 'assistant', content: answer, timestamp: new Date(), stoppedQuestion },
+            ]);
 
         try {
-            const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/chat`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    message: userMessage.content,
-                    session_id: sessionId || undefined,
-                }),
-            });
-
-            if (!response.ok) throw new Error('Failed to send message');
-
-            const data = await response.json();
-
-            if (!sessionId) {
-                setSessionId(data.session_id);
+            const events = streamChat(question, sessionId, messages.at(-1)?.stoppedQuestion, abort.signal);
+            for await (const event of pace(events, CHARACTERS_PER_SECOND, abort.signal)) {
+                if (event.type === 'status') {
+                    setStatusTexts(event.texts);
+                } else if (event.type === 'token') {
+                    answer += event.text;
+                    setStatusTexts(null);
+                    showAnswer();
+                } else if (event.type === 'done') {
+                    finished = true;
+                    setSessionId(event.session_id);
+                } else if (event.type === 'error') {
+                    throw new Error(event.message);
+                }
             }
-
-            const assistantMessage: Message = {
-                id: (Date.now() + 1).toString(),
-                role: 'assistant',
-                content: data.response,
-                timestamp: new Date(),
-            };
-
-            setMessages(prev => [...prev, assistantMessage]);
+            if (!finished) throw new Error('The connection closed before the answer was complete');
         } catch (error) {
-            console.error('Error:', error);
-            const errorMessage: Message = {
-                id: (Date.now() + 1).toString(),
-                role: 'assistant',
-                content: 'Sorry, I encountered an error. Please try again.',
-                timestamp: new Date(),
-            };
-            setMessages(prev => [...prev, errorMessage]);
+            if (abort.signal.aborted) {
+                showAnswer(question);
+            } else {
+                console.error('Error:', error);
+                const errorMessage: Message = {
+                    id: crypto.randomUUID(),
+                    role: 'assistant',
+                    content: answer
+                        ? 'Sorry, I lost my train of thought halfway through. Please ask me again.'
+                        : 'Sorry, I encountered an error. Please try again.',
+                    timestamp: new Date(),
+                };
+                setMessages(prev => [...prev, errorMessage]);
+            }
         } finally {
             setIsLoading(false);
+            setStatusTexts(null);
             // Refocus the input after message is sent
             setTimeout(() => {
                 inputRef.current?.focus();
@@ -160,14 +189,28 @@ export default function Twin() {
                                     : 'bg-white border border-gray-200 text-gray-800'
                             }`}
                         >
-                            <p className="whitespace-pre-wrap">{message.content}</p>
+                            {message.content ? (
+                                <p className="whitespace-pre-wrap">{message.content}</p>
+                            ) : (
+                                <p className="text-sm italic text-gray-500">Stopped before I could answer.</p>
+                            )}
                             <p
                                 className={`text-xs mt-1 ${
                                     message.role === 'user' ? 'text-slate-300' : 'text-gray-500'
                                 }`}
                             >
                                 {message.timestamp.toLocaleTimeString()}
+                                {message.stoppedQuestion && message.content && ' · stopped'}
                             </p>
+                            {message.stoppedQuestion && !isLoading && message.id === messages.at(-1)?.id && (
+                                <button
+                                    onClick={() => regenerate(message)}
+                                    className="mt-2 flex items-center gap-1.5 text-sm text-slate-700 border border-gray-300 rounded-md px-2.5 py-1 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-slate-600 transition-colors"
+                                >
+                                    <RotateCcw className="w-3.5 h-3.5" />
+                                    Regenerate
+                                </button>
+                            )}
                         </div>
 
                         {message.role === 'user' && (
@@ -180,7 +223,7 @@ export default function Twin() {
                     </div>
                 ))}
 
-                {isLoading && (
+                {statusTexts && (
                     <div className="flex gap-3 justify-start">
                         <div className="flex-shrink-0">
                             {hasAvatar ? (
@@ -196,11 +239,8 @@ export default function Twin() {
                             )}
                         </div>
                         <div className="bg-white border border-gray-200 rounded-lg p-3">
-                            <div className="flex space-x-2">
-                                <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" />
-                                <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce delay-100" />
-                                <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce delay-200" />
-                            </div>
+                            {/* A new key restarts the rotation when new lines arrive (e.g. a tool runs) */}
+                            <StatusLine key={statusTexts.join()} texts={statusTexts} />
                         </div>
                     </div>
                 )}
@@ -222,13 +262,24 @@ export default function Twin() {
                         disabled={isLoading}
                         autoFocus
                     />
-                    <button
-                        onClick={sendMessage}
-                        disabled={!input.trim() || isLoading}
-                        className="px-4 py-2 bg-slate-700 text-white rounded-lg hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                    >
-                        <Send className="w-5 h-5" />
-                    </button>
+                    {isLoading ? (
+                        <button
+                            onClick={() => abortRef.current?.abort()}
+                            aria-label="Stop the answer"
+                            className="px-4 py-2 bg-slate-700 text-white rounded-lg hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-600 transition-colors"
+                        >
+                            <Square className="w-5 h-5" fill="currentColor" />
+                        </button>
+                    ) : (
+                        <button
+                            onClick={sendMessage}
+                            disabled={!input.trim()}
+                            aria-label="Send"
+                            className="px-4 py-2 bg-slate-700 text-white rounded-lg hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                        >
+                            <Send className="w-5 h-5" />
+                        </button>
+                    )}
                 </div>
             </div>
         </div>

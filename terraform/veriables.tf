@@ -34,6 +34,17 @@ variable "lambda_timeout" {
   default     = 60
 }
 
+variable "lambda_memory" {
+  description = "Memory of the streaming Lambda in MB. It uses about 160; 1024 and 1769 didn't make it start faster (measured 2026-12-25)."
+  type        = number
+  default     = 512
+}
+
+variable "image_uri" {
+  description = "Backend image in ECR, pinned by digest (...@sha256:...). scripts/deploy.sh builds and pushes it, then passes it here."
+  type        = string
+}
+
 variable "api_throttle_burst_limit" {
   description = "API Gateway throttle burst limit"
   type        = number

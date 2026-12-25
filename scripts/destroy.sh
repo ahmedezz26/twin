@@ -72,11 +72,11 @@ if [ ! -f "../backend/lambda-deployment.zip" ]; then
     echo "dummy" | zip ../backend/lambda-deployment.zip -
 fi
 
-# Run terraform destroy with auto-approve
+# Run terraform destroy with auto-approve. Terraform asks for image_uri even to destroy; its value is not used.
 if [ "$ENVIRONMENT" = "prod" ] && [ -f "prod.tfvars" ]; then
-    terraform destroy -var-file=prod.tfvars -var="project_name=$PROJECT_NAME" -var="environment=$ENVIRONMENT" -auto-approve
+    terraform destroy -var-file=prod.tfvars -var="project_name=$PROJECT_NAME" -var="environment=$ENVIRONMENT" -var="image_uri=unused" -auto-approve
 else
-    terraform destroy -var="project_name=$PROJECT_NAME" -var="environment=$ENVIRONMENT" -auto-approve
+    terraform destroy -var="project_name=$PROJECT_NAME" -var="environment=$ENVIRONMENT" -var="image_uri=unused" -auto-approve
 fi
 
 echo "✅ Infrastructure for ${ENVIRONMENT} has been destroyed!"
@@ -84,6 +84,7 @@ echo ""
 echo "ℹ️ Kept on purpose (not managed by this environment):"
 echo "   - Learned Q&A in s3://${PROJECT_NAME}-knowledge-${AWS_ACCOUNT_ID}"
 echo "   - Secrets in SSM Parameter Store (/${PROJECT_NAME}/...)"
+echo "   - Backend images in the ECR repository ${PROJECT_NAME}-backend"
 echo ""
 echo "📨 The Telegram webhook still points at the deleted API. After deploying again, run:"
 echo "   ./scripts/set_telegram_webhook.sh ${ENVIRONMENT}"

@@ -46,9 +46,9 @@ The whole stack runs on AWS, is defined in Terraform, and is deployed through Gi
 flowchart LR
     V[Visitor browser] -->|HTTPS| CF[CloudFront]
     CF --> S3F[S3 static frontend<br/>Next.js export]
-    V -->|POST /chat| APIGW[API Gateway<br/>HTTP API]
+    V -->|POST /chat/stream| APIGW[API Gateway<br/>REST API, streaming]
     TG[Telegram] -->|POST /telegram-webhook<br/>secret header| APIGW
-    APIGW --> L[Lambda<br/>FastAPI + Mangum]
+    APIGW --> L[Lambda<br/>FastAPI in a Docker image]
     L -->|chat completions + tools| OR[OpenRouter<br/>GPT-5 mini]
     L -->|conversation history| S3M[S3 memory bucket<br/>per environment]
     L -->|learned Q&A| S3K[S3 knowledge bucket<br/>persistent, shared]
@@ -59,12 +59,15 @@ flowchart LR
 | Component | Purpose | Lifecycle |
 |---|---|---|
 | CloudFront + S3 (frontend) | Serves the static Next.js site | Per environment, managed by Terraform |
-| API Gateway (HTTP API) | Public API with throttling (`/chat`, `/health`, `/telegram-webhook`) | Per environment, managed by Terraform |
-| Lambda (Python 3.13) | FastAPI backend: prompt building, LLM calls, tools, webhook | Per environment, managed by Terraform |
+| API Gateway (REST API) | Public API with throttling (`/chat/stream`, `/health`, `/telegram-webhook`); passes answers on piece by piece | Per environment, managed by Terraform |
+| Lambda (Docker image) | FastAPI backend: prompt building, LLM calls, tools, webhook. [Lambda Web Adapter](https://github.com/aws/aws-lambda-web-adapter) turns Lambda events into web requests | Per environment, managed by Terraform |
+| ECR repository | The backend's Docker images | Created once by hand; **survives destroy** |
 | S3 memory bucket | Conversation history and per-session notification counters | Per environment, emptied on destroy |
 | S3 knowledge bucket | Questions answered by Ezz via Telegram | Created once by hand; **survives destroy** |
 | SSM Parameter Store | OpenRouter API key, Telegram bot token, webhook secret, chat ID | Created once by hand; **survives destroy** |
 | S3 state bucket | Terraform remote state with S3-native locking | Created once by hand |
+
+The earlier setup (a zip Lambda with Mangum behind an HTTP API, in `terraform/main.tf`) still runs next to this one and will be removed. It can only send a whole answer at once.
 
 ---
 
@@ -73,7 +76,7 @@ flowchart LR
 | Layer | Technology |
 |---|---|
 | Frontend | Next.js 16 (static export), React 19, Tailwind CSS, TypeScript |
-| Backend | Python 3.13, FastAPI, Pydantic Settings, Mangum (Lambda adapter), OpenAI Python SDK, dnspython |
+| Backend | Python 3.13, FastAPI, Pydantic Settings, Lambda Web Adapter, OpenAI Python SDK, dnspython |
 | LLM | `openai/gpt-5-mini` via [OpenRouter](https://openrouter.ai), with tool calling and configurable reasoning effort |
 | Infrastructure | Terraform (AWS provider 6.x), S3 backend with `use_lockfile` |
 | AWS services | Lambda, API Gateway, CloudFront, S3, SSM Parameter Store, IAM |
@@ -90,16 +93,17 @@ flowchart LR
 ```
 .
 ├── backend/
-│   ├── server.py              # FastAPI app: /chat, /health, /telegram-webhook, tool loop
+│   ├── server.py              # FastAPI app: /chat, /chat/stream (SSE), /health, /telegram-webhook, tool loop
 │   ├── config.py              # All settings in one validated Pydantic Settings class
 │   ├── context.py             # System prompt (grounding rules, style, learned Q&A, tool rules)
 │   ├── resources.py           # Loads resume, LinkedIn, summary, facts and style from data/
 │   ├── tools.py               # LLM tools, Telegram sender, per-session notification limit
 │   ├── knowledge.py           # Learned Q&A store (S3 in AWS, local folder in development)
 │   ├── ssm_secrets.py         # Reads secrets from .env locally or SSM Parameter Store on Lambda
-│   ├── lambda_handler.py      # Mangum entry point for Lambda
+│   ├── status_messages.py     # Playful "working on it" lines shown while an answer streams
+│   ├── lambda_handler.py      # Mangum entry point for the older zip Lambda
 │   ├── deploy.py              # Builds lambda-deployment.zip inside the Lambda Docker image
-│   ├── Dockerfile             # Backend image for local and container use (uv, multi-stage, non-root)
+│   ├── Dockerfile             # Backend image, the same on a laptop, in CI and on Lambda (uv, multi-stage, non-root)
 │   ├── .dockerignore          # Allowlist of what goes into the image (never .env)
 │   ├── requirements.txt       # Lambda runtime dependencies, generated from uv.lock
 │   ├── pyproject.toml         # Dependencies and Ruff, mypy and pytest settings
@@ -109,10 +113,12 @@ flowchart LR
 │   └── data/                  # Source of truth for the twin's knowledge
 ├── frontend/
 │   ├── app/                   # Next.js app router (layout, page, styles)
-│   ├── components/twin.tsx    # Chat UI
+│   ├── components/            # Chat UI (twin.tsx) and the rotating status line
+│   ├── lib/chat-stream.ts     # Reads the streamed answer and paces the words
 │   └── public/                # Static assets (avatar)
 ├── terraform/
-│   ├── main.tf                # All AWS resources
+│   ├── main.tf                # Buckets, CloudFront, IAM role, domain and the older Lambda + HTTP API
+│   ├── streaming.tf           # The streaming Lambda (Docker image) and REST API
 │   ├── veriables.tf           # Input variables
 │   ├── terraform.tfvars       # Default values (model, reasoning effort, limits)
 │   ├── outputs.tf             # URLs and resource names
@@ -121,6 +127,7 @@ flowchart LR
 │   └── .terraform.lock.hcl    # Exact locked provider version and checksums
 ├── scripts/
 │   ├── deploy.sh / .ps1       # Build backend, terraform apply, build and upload frontend
+│   ├── push_image.sh          # Build the backend image and upload it to ECR (used by deploy.sh)
 │   ├── destroy.sh / .ps1      # Empty buckets and terraform destroy
 │   ├── dev.sh                 # Local development: backend in Docker + frontend dev server
 │   └── set_telegram_webhook.sh# Point the Telegram bot at an environment's API
@@ -141,11 +148,11 @@ flowchart LR
 
 ### Chat request
 
-1. The frontend sends `POST /chat` with the message and an optional `session_id`.
+1. The frontend sends `POST /chat/stream` with the message and an optional `session_id`. The answer comes back as server-sent events: `status` (a playful line while the model thinks), `token` (a piece of the answer), then `done` or `error`.
 2. The Lambda loads the session history from the memory bucket.
 3. The system prompt is built from `backend/data/` plus all learned Q&A entries (cached for 60 seconds).
 4. The model is called through OpenRouter with two tools available. If it requests a tool, the tool runs and the model is called again. This happens at most three times per message, after which the model must answer without tools.
-5. The reply and the updated history are saved, and the response is returned.
+5. Each piece of the reply is passed on as soon as the model writes it. When the reply is complete, the updated history is saved.
 
 ### Tools
 
@@ -230,7 +237,16 @@ aws s3api put-public-access-block --bucket twin-knowledge-<ACCOUNT_ID> \
   --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
 ```
 
-### 3. Secrets in SSM Parameter Store
+### 3. ECR repository
+
+Holds the backend's Docker images, shared by all environments. It must exist before the first deploy, because Lambda needs an image to start from. Tags are immutable, and every upload is scanned for known vulnerabilities.
+
+```bash
+aws ecr create-repository --repository-name twin-backend --region eu-north-1 \
+  --image-tag-mutability IMMUTABLE --image-scanning-configuration scanOnPush=true
+```
+
+### 4. Secrets in SSM Parameter Store
 
 Values are read with `read -s`, so they never appear on screen or in shell history.
 
@@ -244,9 +260,9 @@ read -s V && aws ssm put-parameter --name /twin/telegram/chat_id   --type String
 aws ssm put-parameter --name /twin/telegram/webhook_secret --type SecureString --value "$(openssl rand -hex 32)" --region eu-north-1
 ```
 
-### 4. GitHub Actions (OIDC)
+### 5. GitHub Actions (OIDC)
 
-1. Create an IAM OIDC provider for `token.actions.githubusercontent.com` and an IAM role (for example `github-actions-twin-deploy`) with permissions to manage the resources in `terraform/main.tf`.
+1. Create an IAM OIDC provider for `token.actions.githubusercontent.com` and an IAM role (for example `github-actions-twin-deploy`) with permissions to manage the resources in `terraform/`, and to upload images to the `twin-backend` repository (`ecr:GetAuthorizationToken`, plus push, `ecr:DescribeImages` and `ecr:GetRepositoryPolicy` on that repository only).
 2. Restrict the role's trust policy to this repository. GitHub's OIDC subject includes immutable IDs:
    ```
    repo:<owner>@<owner_id>/<repo>@<repo_id>:*
@@ -260,7 +276,7 @@ aws ssm put-parameter --name /twin/telegram/webhook_secret --type SecureString -
    | `AWS_ACCOUNT_ID` | Your 12-digit AWS account ID |
    | `DEFAULT_AWS_REGION` | `eu-north-1` |
 
-### 5. Knowledge data
+### 6. Knowledge data
 
 Put the twin's source material in `backend/data/`: `resume.pdf`, `linkedin.pdf`, `summary.txt`, `facts.json` and `style.txt`. Everything the twin says about its owner must be traceable to these files or to the learned Q&A.
 
@@ -344,7 +360,7 @@ Every merge to `main` deploys the `dev` environment. A ruleset on `main` allows 
 ```
 
 The script:
-1. builds `backend/lambda-deployment.zip` in Docker
+1. builds the backend's Docker image and uploads it to ECR (and builds `backend/lambda-deployment.zip` for the older Lambda)
 2. initialises Terraform with the S3 backend and selects the workspace
 3. applies the infrastructure
 4. builds the frontend with the API URL
@@ -371,6 +387,8 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | `openrouter_model` | `openai/gpt-5-mini` | OpenRouter model ID |
 | `openrouter_reasoning_effort` | `low` | `minimal`, `low`, `medium` or `high` |
 | `lambda_timeout` | `60` | Lambda timeout in seconds |
+| `lambda_memory` | `512` | Memory of the streaming Lambda in MB |
+| `image_uri` | none | Backend image in ECR, by digest. Set by the deploy script |
 | `api_throttle_burst_limit` | `10` | API Gateway burst limit |
 | `api_throttle_rate_limit` | `5` | API Gateway requests per second |
 | `use_custom_domain` | `false` | Attach a custom domain to CloudFront |
@@ -398,7 +416,7 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | Rotate the OpenRouter key | `aws ssm put-parameter --name /twin/dev/openrouter_api_key --type SecureString --value ... --overwrite`. New Lambda instances pick it up without a redeploy. |
 | Change model or reasoning effort | Edit `terraform/terraform.tfvars` in a pull request. The evals run on it automatically; merging it deploys the change. |
 | Monitor spending | OpenRouter dashboard, per API key. |
-| View logs | CloudWatch Logs group `/aws/lambda/twin-<env>-api`. |
+| View logs | CloudWatch Logs group `/aws/lambda/twin-<env>-backend`. |
 
 ---
 

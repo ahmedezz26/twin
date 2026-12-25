@@ -20,7 +20,7 @@ terraform init -input=false -reconfigure \
   -backend-config="encrypt=true" > /dev/null
 terraform workspace select "$ENVIRONMENT" > /dev/null
 
-API_URL=$(terraform output -raw api_gateway_url)
+API_URL=$(terraform output -raw api_url)
 WEBHOOK_URL="${API_URL}/telegram-webhook"
 
 # Read the secrets from SSM straight into variables - they are never printed

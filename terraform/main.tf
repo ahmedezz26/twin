@@ -24,6 +24,21 @@ locals {
   # so destroying an environment never wipes what the twin has learned
   knowledge_bucket = "${var.project_name}-knowledge-${data.aws_caller_identity.current.account_id}"
 
+  # What the backend reads as its settings (backend/config.py), the same for both Lambda functions
+  backend_environment = {
+    CORS_ORIGINS                = var.use_custom_domain ? "https://${var.root_domain},https://www.${var.root_domain}" : "https://${aws_cloudfront_distribution.main.domain_name}"
+    S3_BUCKET                   = aws_s3_bucket.memory.id
+    USE_S3                      = "true"
+    OPENROUTER_MODEL            = var.openrouter_model
+    OPENROUTER_REASONING_EFFORT = var.openrouter_reasoning_effort
+    OPENROUTER_API_KEY_PARAM    = local.openrouter_key_param
+    KNOWLEDGE_BUCKET            = local.knowledge_bucket
+    # Parameter names only - the Lambda reads the values from SSM at runtime
+    TELEGRAM_BOT_TOKEN_PARAM      = "${local.telegram_param_prefix}/bot_token"
+    TELEGRAM_WEBHOOK_SECRET_PARAM = "${local.telegram_param_prefix}/webhook_secret"
+    TELEGRAM_CHAT_ID_PARAM        = "${local.telegram_param_prefix}/chat_id"
+  }
+
   common_tags = {
     Project     = var.project_name
     Environment = var.environment
@@ -162,19 +177,7 @@ resource "aws_lambda_function" "api" {
   tags             = local.common_tags
 
   environment {
-    variables = {
-      CORS_ORIGINS                = var.use_custom_domain ? "https://${var.root_domain},https://www.${var.root_domain}" : "https://${aws_cloudfront_distribution.main.domain_name}"
-      S3_BUCKET                   = aws_s3_bucket.memory.id
-      USE_S3                      = "true"
-      OPENROUTER_MODEL            = var.openrouter_model
-      OPENROUTER_REASONING_EFFORT = var.openrouter_reasoning_effort
-      OPENROUTER_API_KEY_PARAM    = local.openrouter_key_param
-      KNOWLEDGE_BUCKET            = local.knowledge_bucket
-      # Parameter names only - the Lambda reads the values from SSM at runtime
-      TELEGRAM_BOT_TOKEN_PARAM      = "${local.telegram_param_prefix}/bot_token"
-      TELEGRAM_WEBHOOK_SECRET_PARAM = "${local.telegram_param_prefix}/webhook_secret"
-      TELEGRAM_CHAT_ID_PARAM        = "${local.telegram_param_prefix}/chat_id"
-    }
+    variables = local.backend_environment
   }
 
   # Ensure Lambda waits for the distribution to exist
