@@ -63,6 +63,8 @@ export async function* pace(
     }
 }
 
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+
 /** Asks the twin one question. Aborting `signal` closes the connection, which also stops the model. */
 export async function* streamChat(
     message: string,
@@ -70,7 +72,7 @@ export async function* streamChat(
     stoppedQuestion: string | undefined, // the visitor stopped its answer: the server forgets it
     signal: AbortSignal
 ): AsyncGenerator<ChatEvent> {
-    const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/chat/stream`, {
+    const response = await fetch(`${API_URL}/chat/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message, session_id: sessionId || undefined, stopped_question: stoppedQuestion }),
@@ -78,4 +80,10 @@ export async function* streamChat(
     });
     if (!response.ok || !response.body) throw new Error(`Chat request failed: ${response.status}`);
     yield* parseEvents(response.body);
+}
+
+/** Starts the server when it is asleep, so it is ready by the time the first question is typed. */
+export async function wakeBackend(): Promise<void> {
+    // Only a head start: if this fails, the question itself still starts the server
+    await fetch(`${API_URL}/health`).catch(() => undefined);
 }

@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { RotateCcw, Send, Square, Bot, User } from 'lucide-react';
 import StatusLine from '@/components/status-line';
-import { pace, streamChat } from '@/lib/chat-stream';
+import { pace, streamChat, wakeBackend } from '@/lib/chat-stream';
 
 // How fast an answer is shown. Lower is slower; the model itself writes about 1000 characters per second
 const CHARACTERS_PER_SECOND = 250;
@@ -30,6 +30,9 @@ export default function Twin() {
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }, [messages, statusTexts]);
+
+    // Opening the page wakes the server, while the visitor is still reading and typing
+    useEffect(() => void wakeBackend(), []);
 
     // Leaving the page stops the answer too
     useEffect(() => () => abortRef.current?.abort(), []);
