@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { pace, parseEvents } from './chat-stream.ts';
+import { pace, parseEvents, wakeBackend } from './chat-stream.ts';
 
 // A response body that arrives in exactly these network pieces
 function body(...pieces) {
@@ -108,4 +108,14 @@ test('pace does not rush the first words after a long wait', async () => {
     }
     const elapsed = performance.now() - start;
     assert.ok(elapsed > 180, `22 characters at 100 per second took only ${elapsed} ms`);
+});
+
+test('wakeBackend calls /health, and a failure there never reaches the page', async (t) => {
+    const calls = [];
+    t.mock.method(globalThis, 'fetch', async (url) => {
+        calls.push(url);
+        throw new TypeError('Failed to fetch');
+    });
+    await wakeBackend();
+    assert.deepEqual(calls, ['http://localhost:8000/health']);
 });
