@@ -6,10 +6,8 @@ PROJECT_NAME=${2:-twin}
 
 echo "🚀 Deploying ${PROJECT_NAME} to ${ENVIRONMENT}..."
 
-# 1. Build the backend: the zip (the older Lambda, until it is removed) and the Docker image (streaming Lambda)
+# 1. Build the backend's Docker image and upload it to ECR
 cd "$(dirname "$0")/.."        # project root
-echo "📦 Building Lambda package..."
-(cd backend && uv run deploy.py)
 echo "🐳 Building and uploading the Docker image..."
 IMAGE_URI=$(./scripts/push_image.sh "$PROJECT_NAME")
 

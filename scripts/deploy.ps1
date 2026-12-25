@@ -6,14 +6,8 @@ $ErrorActionPreference = "Stop"
 
 Write-Host "Deploying $ProjectName to $Environment ..." -ForegroundColor Green
 
-# 1. Build the backend: the zip (the older Lambda, until it is removed) and the Docker image (streaming Lambda)
+# 1. Build the backend's Docker image and upload it to ECR: the same steps as scripts/push_image.sh, which explains them
 Set-Location (Split-Path $PSScriptRoot -Parent)   # project root
-Write-Host "Building Lambda package..." -ForegroundColor Yellow
-Set-Location backend
-uv run deploy.py
-Set-Location ..
-
-# The same steps as scripts/push_image.sh, which explains them
 Write-Host "Building and uploading the Docker image..." -ForegroundColor Yellow
 $awsAccountId = aws sts get-caller-identity --query Account --output text
 $awsRegion = if ($env:DEFAULT_AWS_REGION) { $env:DEFAULT_AWS_REGION } else { "eu-north-1" }

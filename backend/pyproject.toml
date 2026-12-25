@@ -6,7 +6,6 @@ dependencies = [
     "boto3>=1.43.103",
     "dnspython>=2.8.0",
     "fastapi>=0.141.1",
-    "mangum>=0.22.0",
     "openai>=3.19.2",
     "pydantic-settings>=2.15.0",
     "pypdf>=6.19.0",
@@ -36,8 +35,6 @@ line-length = 120
 extend-select = ["B", "S", "DTZ", "SIM"]
 
 [tool.ruff.lint.per-file-ignores]
-# Build script: runs a fixed docker command we control, not user input
-"deploy.py" = ["S603", "S607"]
 # Tests: assert is how pytest checks results (S101), and test secrets are fake (S105, S106)
 "tests/*" = ["S101", "S105", "S106"]
 
@@ -60,7 +57,7 @@ python_version = "3.13"
 strict = true
 # Lets mypy understand Pydantic models and Settings (field types, constructors)
 plugins = ["pydantic.mypy"]
-exclude = ["^\\.venv/", "^lambda-package/"]
+exclude = ["^\\.venv/"]
 # Name test files tests.test_api etc. (there is no tests/__init__.py), so the override below can match them
 explicit_package_bases = true
 
