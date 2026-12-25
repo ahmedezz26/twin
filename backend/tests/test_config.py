@@ -15,7 +15,7 @@ def test_defaults_match_production():
     settings = make()
 
     assert settings.openrouter_model == "openai/gpt-5-mini"
-    assert settings.openrouter_reasoning_effort == "medium"  # terraform.tfvars uses medium too
+    assert settings.openrouter_reasoning_effort == "low"  # terraform.tfvars uses low too
     assert settings.use_s3 is False
 
 
