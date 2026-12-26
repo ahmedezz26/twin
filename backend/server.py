@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Literal, cast
 from uuid import UUID
 
 import boto3
+import psycopg
 from botocore.exceptions import ClientError
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -86,19 +87,30 @@ def conversation_not_found() -> HTTPException:
     return HTTPException(status_code=404, detail="Conversation not found")
 
 
+def report_database_problem(what: str, error: psycopg.OperationalError) -> None:
+    """For the logs. Only the kind of error and PostgreSQL's code for it: the full text can name the server and user"""
+    print(f"DATABASE PROBLEM: {what} ({type(error).__name__}, code {error.sqlstate})")
+
+
 # Memory management functions
 def get_memory_path(session_id: str) -> str:
     return f"{session_id}.json"
 
 
 def load_conversation(session_id: str, user_id: str | None = None) -> list[StoredMessage]:
-    """Load conversation history from storage"""
+    """Load conversation history from storage.
+
+    When the database is down, the twin still answers, but without knowing what was said before.
+    """
     settings = get_settings()
-    if settings.database_url:
+    if settings.uses_database:
         try:
             return database.load_conversation(session_id, user_id)
         except NotYourConversationError as e:
             raise conversation_not_found() from e
+        except psycopg.OperationalError as e:
+            report_database_problem("Conversation not loaded", e)
+            return []
     if settings.use_s3:
         try:
             response = _s3().get_object(Bucket=settings.s3_bucket, Key=get_memory_path(session_id))
@@ -239,8 +251,12 @@ def save_exchange(
     user_id: str | None = None,
 ) -> None:
     """Add one question and its answer to the conversation, and save it"""
-    if get_settings().database_url:
-        database.save_exchange(session_id, question, answer, stopped_question, user_id)
+    if get_settings().uses_database:
+        try:
+            database.save_exchange(session_id, question, answer, stopped_question, user_id)
+        except psycopg.OperationalError as e:
+            # The visitor already has the answer: losing it from the history is better than an error message
+            report_database_problem("Answer not saved", e)
         return
     # A file holds the whole conversation, already without the stopped exchange, and is written again each time
     conversation.append({"role": "user", "content": question, "timestamp": datetime.now(UTC).isoformat()})
@@ -334,7 +350,7 @@ async def root() -> dict[str, object]:
     return {
         "message": "AI Digital Twin API (Powered by OpenRouter)",
         "memory_enabled": True,
-        "storage": "PostgreSQL" if settings.database_url else "S3" if settings.use_s3 else "local",
+        "storage": "PostgreSQL" if settings.uses_database else "S3" if settings.use_s3 else "local",
         "ai_model": settings.openrouter_model,
     }
 

@@ -109,3 +109,9 @@ def test_sign_in_needs_a_database():
         make(**values)
 
     assert make(**values, database_url="postgresql://x").auth_audience == "app"
+
+
+def test_sign_in_works_with_a_database_address_from_ssm():
+    values = {"auth_issuer": "https://a.com", "auth_audience": "app", "auth_jwks_url": "https://a.com/keys"}
+
+    assert make(**values, database_url_param="/twin/dev/database_url").uses_database

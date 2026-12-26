@@ -1,6 +1,7 @@
 """Chats saved in PostgreSQL: all the SQL of the twin is in this file.
 
-Used when DATABASE_URL is set (docker compose sets it on the laptop); otherwise server.py keeps using files or S3.
+Used when there is a database address: DATABASE_URL on the laptop (docker compose sets it), or an SSM parameter
+on AWS (DATABASE_URL_PARAM). Otherwise server.py keeps using files or S3.
 The tables are created by the migrations in migrations/versions/.
 
 Values are always passed separately from the SQL (the %s), never glued into it:
@@ -12,7 +13,7 @@ from typing import Any, Literal, TypedDict
 
 import psycopg
 
-from config import get_settings
+from ssm_secrets import get_secret
 
 MAX_TITLE_LENGTH = 60
 # The sidebar shows the newest ones; older ones stay saved
@@ -41,10 +42,10 @@ class NotYourConversationError(Exception):
 
 def _connect() -> psycopg.Connection[tuple[Any, ...]]:
     """A connection for one `with` block: everything in the block is saved together, or nothing if there is an error"""
-    url = get_settings().database_url
+    url = get_secret("database_url")
     if url is None:
-        raise RuntimeError("DATABASE_URL is not set")
-    return psycopg.connect(url.get_secret_value(), connect_timeout=5)
+        raise RuntimeError("The database address is missing: set DATABASE_URL, or DATABASE_URL_PARAM on AWS")
+    return psycopg.connect(url, connect_timeout=5)
 
 
 def list_conversations(user_id: str) -> list[ConversationSummary]:
