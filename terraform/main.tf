@@ -42,6 +42,11 @@ locals {
     TELEGRAM_BOT_TOKEN_PARAM      = "${local.telegram_param_prefix}/bot_token"
     TELEGRAM_WEBHOOK_SECRET_PARAM = "${local.telegram_param_prefix}/webhook_secret"
     TELEGRAM_CHAT_ID_PARAM        = "${local.telegram_param_prefix}/chat_id"
+    # Sign in with Google (backend/auth.py). Nothing here is secret: the client ID is also in the page.
+    # The same values as in compose.yaml, a test compares them
+    AUTH_ISSUER   = "https://accounts.google.com"
+    AUTH_AUDIENCE = "91984747500-cs3cebmt04rr0553ksabc3u3mciutqi2.apps.googleusercontent.com"
+    AUTH_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
   }
 
   common_tags = {

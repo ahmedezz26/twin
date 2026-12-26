@@ -1,9 +1,14 @@
 """Tests for config.py: bad configuration must stop the app at startup, with a clear message."""
 
+import re
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
 from config import Settings
+
+REPO = Path(__file__).parents[2]
 
 
 def make(**values):
@@ -68,6 +73,10 @@ def test_lambda_environment_set_by_terraform_is_valid(monkeypatch):
         "OPENROUTER_REASONING_EFFORT": "medium",
         "OPENROUTER_API_KEY_PARAM": "/twin/openrouter_api_key",
         "KNOWLEDGE_BUCKET": "twin-knowledge",
+        "DATABASE_URL_PARAM": "/twin/dev/database_url",
+        "AUTH_ISSUER": "https://accounts.google.com",
+        "AUTH_AUDIENCE": "client-id.apps.googleusercontent.com",
+        "AUTH_JWKS_URL": "https://www.googleapis.com/oauth2/v3/certs",
         "TELEGRAM_BOT_TOKEN_PARAM": "/twin/telegram/bot_token",
         "TELEGRAM_WEBHOOK_SECRET_PARAM": "/twin/telegram/webhook_secret",
         "TELEGRAM_CHAT_ID_PARAM": "/twin/telegram/chat_id",
@@ -83,9 +92,29 @@ def test_lambda_environment_set_by_terraform_is_valid(monkeypatch):
     assert settings.openrouter_api_key is None  # only the parameter name is on Lambda, never the value
     assert settings.openrouter_api_key_param == "/twin/openrouter_api_key"
     assert settings.telegram_chat_id_param == "/twin/telegram/chat_id"
+    assert settings.uses_database is True
 
 
 # --- Sign-in --------------------------------------------------------------------------
+
+
+def sign_in_settings(file: str) -> dict[str, str]:
+    """The AUTH_* values written in compose.yaml (NAME: value) or main.tf (NAME = "value")"""
+    return dict(re.findall(r'^\s*(AUTH_\w+)\s*[:=]\s*"?([^"\s]+)"?\s*$', (REPO / file).read_text(), flags=re.MULTILINE))
+
+
+def test_live_and_laptop_check_sign_ins_the_same_way():
+    laptop = sign_in_settings("compose.yaml")
+
+    assert laptop.keys() == {"AUTH_ISSUER", "AUTH_AUDIENCE", "AUTH_JWKS_URL"}
+    assert sign_in_settings("terraform/main.tf") == laptop
+
+
+def test_the_page_signs_in_to_the_app_the_backend_expects():
+    # Google writes the page's client ID into the token; with another one here, every sign-in would be refused
+    button = (REPO / "frontend/components/google-button.tsx").read_text()
+
+    assert f"'{sign_in_settings('compose.yaml')['AUTH_AUDIENCE']}'" in button
 
 
 @pytest.mark.parametrize("missing", ["auth_issuer", "auth_audience", "auth_jwks_url"])
