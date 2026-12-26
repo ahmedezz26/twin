@@ -96,6 +96,15 @@ jobs:
               --paths "/*"
           fi
 
+      # Fails the deploy when the new version doesn't answer. It also takes the slow first start away from the
+      # first visitor: Lambda fetches a new image's files only when they are first read (5-13 s, later starts 2-3 s).
+      - name: Check that the backend answers
+        env:
+          API_URL: ${{ steps.deploy_outputs.outputs.api_url }}
+        run: |
+          curl --silent --show-error --fail-with-body --max-time 60 --retry 3 --retry-all-errors \
+            --write-out '\nHTTP %{http_code} after %{time_total} s\n' "$API_URL/health"
+
       - name: Deployment Summary
         env:
           CLOUDFRONT_URL: ${{ steps.deploy_outputs.outputs.cloudfront_url }}
