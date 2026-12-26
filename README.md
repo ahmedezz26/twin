@@ -36,7 +36,7 @@ The whole stack runs on AWS, is defined in Terraform, and is deployed through Gi
 - **Conversation memory.** Each chat session's history is stored in S3, so the twin keeps context across messages.
 - **Infrastructure as code.** Every environment (`dev`, `test`, `prod`) is fully reproducible with Terraform and isolated by workspace.
 - **Behaviour evals.** 27 golden questions are asked to the real model, three times each. A judge model checks every answer against Ezz's data, so a prompt, data or model change that makes the twin invent facts fails its pull request.
-- **CI/CD.** Every pull request runs linting, strict type checks, tests, a frontend build, Terraform validation and a Docker build that starts the backend and checks its health. `main` accepts only pull requests with all checks green, and each merge deploys automatically. Environments can be deployed or destroyed from the GitHub Actions UI.
+- **CI/CD.** Every pull request runs linting, strict type checks, tests, a frontend build, Terraform validation and a Docker build that starts the backend and checks its health. `main` accepts only pull requests with all checks green, and each merge deploys automatically and then checks that the new version answers. Environments can be deployed or destroyed from the GitHub Actions UI.
 
 ---
 
