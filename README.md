@@ -200,6 +200,7 @@ Replies are matched to questions by Telegram **message ID**, not by parsing mess
 - **Hardened workflows.** Actions are pinned to full commit SHAs and updated by Dependabot after a 7-day cooldown. Each job gets only the permissions it needs (CI has no AWS access at all), and workflow inputs reach shell scripts only through environment variables, never through `${{ }}` template expansion.
 - **Webhook authentication.** `/telegram-webhook` requires Telegram's secret-token header (compared in constant time) and accepts messages only from Ezz's own chat ID.
 - **Abuse protection.** API Gateway throttling, a per-conversation notification limit, email format and domain checks, length limits on visitor text, and plain-text Telegram messages (no formatting injection).
+- **Content Security Policy.** The browser runs only our own code (inline scripts are listed by hash, calculated after every build by `frontend/scripts/add-csp.mjs`) and sends data only to our API and Google's sign-in. No other site may show the page in a frame.
 - **Spending control.** The OpenRouter API key has its own credit limit, configured in the OpenRouter dashboard.
 
 ---
