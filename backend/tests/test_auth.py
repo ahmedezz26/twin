@@ -1,6 +1,7 @@
-"""Tests for auth.py: which tokens we accept, and above all which ones we refuse.
+"""Tests for signing in: which of the provider's tokens we accept, and above all which ones we refuse.
 
 A pretend identity provider signs the tokens with its own private key, exactly as a real one does.
+What happens after that, with our own sessions, is in test_sessions.py.
 """
 
 import time
@@ -34,6 +35,17 @@ def bearer(token):
     return {"Authorization": f"Bearer {token}"}
 
 
+def ask_for_session(client, id_token):
+    return client.post("/session", json={"id_token": id_token})
+
+
+def sign_in(client, user="anna"):
+    """Signs in and returns the headers the page sends from then on"""
+    response = ask_for_session(client, make_token(sub=user))
+    assert response.status_code == 201
+    return bearer(response.json()["token"])
+
+
 @pytest.fixture
 def provider(chats, settings, monkeypatch):
     """Sign-in switched on. Returns the list of downloads of the provider's public keys."""
@@ -57,11 +69,11 @@ def provider(chats, settings, monkeypatch):
 # --- Accepted --------------------------------------------------------------------------
 
 
-def test_a_valid_token_shows_the_users_own_chats(client, provider):
+def test_after_signing_in_i_see_my_own_chats(client, provider):
     save("anna", "Anna's question")
     save("ben", "Ben's question")
 
-    response = client.get("/conversations", headers=bearer(make_token()))
+    response = client.get("/conversations", headers=sign_in(client))
 
     assert response.status_code == 200
     assert [c["title"] for c in response.json()] == ["Anna's question"]
@@ -69,7 +81,7 @@ def test_a_valid_token_shows_the_users_own_chats(client, provider):
 
 def test_the_public_keys_are_downloaded_only_once(client, provider):
     for _ in range(3):
-        assert client.get("/conversations", headers=bearer(make_token())).status_code == 200
+        sign_in(client)
 
     assert provider == [f"{ISSUER}/jwks.json"]
 
@@ -115,41 +127,31 @@ BAD_TOKENS = {
 
 
 @pytest.mark.parametrize("bad_token", BAD_TOKENS.values(), ids=BAD_TOKENS.keys())
-def test_a_bad_token_is_refused(client, provider, bad_token):
-    response = client.get("/conversations", headers=bearer(bad_token()))
+def test_a_bad_token_gives_no_session(client, provider, chats, bad_token):
+    response = ask_for_session(client, bad_token())
 
     assert response.status_code == 401
     assert response.json() == {"detail": "Please sign in again"}
     assert response.headers["www-authenticate"] == "Bearer"
+    assert chats.execute("SELECT count(*) FROM sessions").fetchone() == (0,)
 
 
-def test_another_kind_of_authorization_is_refused(client, provider):
-    assert client.get("/conversations", headers={"Authorization": f"Basic {make_token()}"}).status_code == 401
+def test_the_providers_token_only_counts_for_signing_in(client, provider):
+    assert client.get("/conversations", headers=bearer(make_token())).status_code == 401
 
 
-def test_a_bad_token_never_falls_back_to_a_visitor(client, provider, llm):
-    # Otherwise a chat would silently be saved without its owner when a sign-in expires
-    expired = make_token(exp=int(time.time()) - 60)
-
-    response = client.post("/chat/stream", json={"message": "Hi"}, headers=bearer(expired))
-
-    assert response.status_code == 401
-    assert llm.calls == []
-
-
-def test_a_token_is_refused_when_sign_in_is_not_switched_on(client, chats):
-    response = client.get("/conversations", headers=bearer(make_token()))
+def test_nobody_gets_a_session_when_sign_in_is_not_switched_on(client, chats):
+    response = ask_for_session(client, make_token())
 
     assert response.status_code == 401
     assert response.json() == {"detail": "Please sign in again"}
 
 
-def test_a_signed_in_user_cannot_reach_someone_elses_chat(client, provider):
-    bens = save("ben", "Private")
+def test_no_session_is_looked_up_when_sign_in_is_not_switched_on(client, chats, monkeypatch):
+    # Like on the live site, where the table for sessions may not even exist
+    monkeypatch.setattr(database, "session_user", lambda token_hash: pytest.fail("looked for a session"))
 
-    assert client.get(f"/conversations/{bens}", headers=bearer(make_token())).status_code == 404
-    assert client.delete(f"/conversations/{bens}", headers=bearer(make_token())).status_code == 404
-    assert len(database.load_conversation(bens, "ben")) == 2
+    assert client.get("/conversations", headers=bearer("x" * 43)).status_code == 401
 
 
 # --- Without a token, and when the provider is down ----------------------------------------------
@@ -166,6 +168,4 @@ def test_when_the_keys_cannot_be_downloaded_it_is_our_fault_not_the_users(client
 
     monkeypatch.setattr(jwt.PyJWKClient, "fetch_data", broken)
 
-    response = client.get("/conversations", headers=bearer(make_token()))
-
-    assert response.status_code == 503  # not 401: signing in again wouldn't help
+    assert ask_for_session(client, make_token()).status_code == 503  # not 401: signing in again wouldn't help

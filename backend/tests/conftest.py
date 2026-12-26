@@ -181,5 +181,5 @@ def chats(migrated_database, settings):
     """The twin switched to PostgreSQL, with empty tables. Use it to look into the database directly."""
     settings.database_url = TEST_URL
     with psycopg.connect(TEST_URL, autocommit=True) as connection:
-        connection.execute("TRUNCATE conversations CASCADE")
+        connection.execute("TRUNCATE conversations, sessions CASCADE")
         yield connection

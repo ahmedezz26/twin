@@ -1,4 +1,4 @@
-"""Chats saved in PostgreSQL: all the SQL of the twin is in this file.
+"""Chats and sessions saved in PostgreSQL: all the SQL of the twin is in this file.
 
 Used when there is a database address: DATABASE_URL on the laptop (docker compose sets it), or an SSM parameter
 on AWS (DATABASE_URL_PARAM). Otherwise server.py keeps using files or S3.
@@ -9,7 +9,8 @@ that way a visitor's message can only ever be text, never a command (SQL injecti
 """
 
 import textwrap
-from typing import Any, Literal, TypedDict
+from datetime import datetime, timedelta
+from typing import Any, Literal, TypedDict, cast
 
 import psycopg
 
@@ -38,6 +39,11 @@ class ConversationSummary(TypedDict):
 
 class NotYourConversationError(Exception):
     """The conversation belongs to someone else"""
+
+
+def report_problem(what: str, error: psycopg.OperationalError) -> None:
+    """For the logs. Only the kind of error and PostgreSQL's code for it: the full text can name the server and user"""
+    print(f"DATABASE PROBLEM: {what} ({type(error).__name__}, code {error.sqlstate})")
 
 
 def _connect() -> psycopg.Connection[tuple[Any, ...]]:
@@ -156,3 +162,31 @@ def _title(question: str) -> str:
 def _clean(text: str) -> str:
     """PostgreSQL's text can hold every character except the null character"""
     return text.replace("\x00", "")
+
+
+# --- Sessions: who stays signed in (see auth.py). Only the hash of a token ever gets here --------------
+
+
+def create_session(token_hash: bytes, user_id: str, lifetime: timedelta) -> datetime:
+    """Remember who has this token. Returns when the session ends"""
+    with _connect() as connection:
+        connection.execute("DELETE FROM sessions WHERE expires_at <= now()")  # everyone's old ones, to keep it small
+        [(expires_at,)] = connection.execute(
+            "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (%s, %s, now() + %s) RETURNING expires_at",
+            [token_hash, user_id, lifetime],
+        ).fetchall()
+        return cast(datetime, expires_at)
+
+
+def session_user(token_hash: bytes) -> str | None:
+    """Whose session this is; None if there is no such session or it has ended"""
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT user_id FROM sessions WHERE token_hash = %s AND expires_at > now()", [token_hash]
+        ).fetchone()
+    return row[0] if row else None
+
+
+def delete_session(token_hash: bytes) -> None:
+    with _connect() as connection:
+        connection.execute("DELETE FROM sessions WHERE token_hash = %s", [token_hash])

@@ -99,7 +99,7 @@ flowchart LR
 │   ├── resources.py           # Loads resume, LinkedIn, summary, facts and style from data/
 │   ├── tools.py               # LLM tools, Telegram sender, per-session notification limit
 │   ├── knowledge.py           # Learned Q&A store (S3 in AWS, local folder in development)
-│   ├── auth.py                # Who is asking: verifies sign-in tokens (JWT)
+│   ├── auth.py                # Who is asking: checks the Google sign-in, then our own sessions
 │   ├── database.py            # Conversations in PostgreSQL (local development for now): all the SQL
 │   ├── migrations/            # Alembic migrations that create the database tables
 │   ├── ssm_secrets.py         # Reads secrets from .env locally or SSM Parameter Store on Lambda

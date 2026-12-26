@@ -23,16 +23,26 @@ declare global {
 }
 
 let initialized = false; // Google wants this done once per page, also when the button comes back later
+let onGoogleToken: (token: string) => void; // of the button that is on the page now
 
 /** Google's own "Sign in with Google" button. The password is typed at Google; we only get the signed token. */
 export default function GoogleButton() {
     const container = useRef<HTMLDivElement>(null);
-    const [failed, setFailed] = useState(false);
+    const [problem, setProblem] = useState('');
 
     const showButton = () => {
         if (!window.google || !container.current) return;
         const { id } = window.google.accounts;
-        if (!initialized) id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: ({ credential }) => signIn(credential) });
+        onGoogleToken = (token) => {
+            setProblem('');
+            signIn(token).catch((error) => {
+                console.error('Error:', error);
+                setProblem("I couldn't sign you in. Please try again.");
+            });
+        };
+        if (!initialized) {
+            id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: ({ credential }) => onGoogleToken(credential) });
+        }
         initialized = true;
         // In English like the rest of the page; Google would choose by the visitor's location
         id.renderButton(container.current, { locale: 'en' });
@@ -41,15 +51,15 @@ export default function GoogleButton() {
     return (
         <>
             <div ref={container} className="min-h-11" />
-            {failed && (
+            {problem && (
                 <p role="alert" className="text-sm text-red-700">
-                    I couldn&apos;t load the Google sign-in.
+                    {problem}
                 </p>
             )}
             <Script
                 src="https://accounts.google.com/gsi/client?hl=en"
                 onReady={showButton}
-                onError={() => setFailed(true)}
+                onError={() => setProblem("I couldn't load the Google sign-in.")}
             />
         </>
     );

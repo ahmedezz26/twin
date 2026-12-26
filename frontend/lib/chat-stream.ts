@@ -1,7 +1,7 @@
 // Reads the answer of POST /chat/stream while it is still arriving (Server-Sent Events).
 // The browser's own EventSource can only send GET requests, so this uses fetch and reads the body itself.
 
-import { apiFetch } from './sign-in.ts';
+import { API_URL, apiFetch } from './sign-in.ts';
 
 export type ChatEvent =
     | { type: 'status'; texts: string[] } // playful lines to show while waiting
@@ -64,8 +64,6 @@ export async function* pace(
         askedAt = performance.now();
     }
 }
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
 /** Asks the twin one question. Aborting `signal` closes the connection, which also stops the model. */
 export async function* streamChat(

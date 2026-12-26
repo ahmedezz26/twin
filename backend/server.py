@@ -12,7 +12,7 @@ from uuid import UUID
 import boto3
 import psycopg
 from botocore.exceptions import ClientError
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 import database
 import status_messages
-from auth import CurrentUser, SignedInUser
+from auth import CurrentUser, SignedInUser, Unknown, end_session, start_session
 from config import get_settings
 from context import prompt
 from database import ConversationSummary, NotYourConversationError, StoredMessage
@@ -82,14 +82,18 @@ class ChatResponse(BaseModel):
     session_id: str
 
 
+class SignInRequest(BaseModel):
+    id_token: str = Field(max_length=10_000)  # the sign-in provider's token
+
+
+class Session(BaseModel):
+    token: str
+    expires_at: datetime
+
+
 def conversation_not_found() -> HTTPException:
     """The same answer whether it doesn't exist or belongs to someone else, so nobody learns which ids exist"""
     return HTTPException(status_code=404, detail="Conversation not found")
-
-
-def report_database_problem(what: str, error: psycopg.OperationalError) -> None:
-    """For the logs. Only the kind of error and PostgreSQL's code for it: the full text can name the server and user"""
-    print(f"DATABASE PROBLEM: {what} ({type(error).__name__}, code {error.sqlstate})")
 
 
 # Memory management functions
@@ -109,7 +113,7 @@ def load_conversation(session_id: str, user_id: str | None = None) -> list[Store
         except NotYourConversationError as e:
             raise conversation_not_found() from e
         except psycopg.OperationalError as e:
-            report_database_problem("Conversation not loaded", e)
+            database.report_problem("Conversation not loaded", e)
             return []
     if settings.use_s3:
         try:
@@ -256,7 +260,7 @@ def save_exchange(
             database.save_exchange(session_id, question, answer, stopped_question, user_id)
         except psycopg.OperationalError as e:
             # The visitor already has the answer: losing it from the history is better than an error message
-            report_database_problem("Answer not saved", e)
+            database.report_problem("Answer not saved", e)
         return
     # A file holds the whole conversation, already without the stopped exchange, and is written again each time
     conversation.append({"role": "user", "content": question, "timestamp": datetime.now(UTC).isoformat()})
@@ -311,15 +315,22 @@ def without_stopped(conversation: list[StoredMessage], stopped_question: str | N
 
 
 def stream_answer(
-    question: str, session_id: str, stopped_question: str | None = None, user_id: str | None = None
+    question: str,
+    session_id: str,
+    stopped_question: str | None = None,
+    user_id: str | Literal[Unknown.USER] | None = None,
 ) -> Generator[ServerSentEvent]:
     """Everything the visitor receives for one question: status, token..., then done (or error).
+
+    When we can't find out who is asking (Unknown.USER), they get an answer, but nothing is loaded or saved:
+    it could end up in the wrong place.
 
     The 200 status is sent before the first event, so an error can only be reported as an event.
     """
     try:
         yield ServerSentEvent(event="status", data={"texts": status_messages.thinking()})
-        conversation = without_stopped(load_conversation(session_id, user_id), stopped_question)
+        saved = [] if user_id is Unknown.USER else load_conversation(session_id, user_id)
+        conversation = without_stopped(saved, stopped_question)
 
         answer = ""
         for event in stream_llm(conversation, question, session_id):
@@ -332,7 +343,8 @@ def stream_answer(
             raise HTTPException(status_code=502, detail="The AI returned an empty response, please try again")
 
         # Only a complete answer is saved: an error or a visitor leaving never gets this far
-        save_exchange(session_id, conversation, question, answer, stopped_question, user_id)
+        if user_id is not Unknown.USER:
+            save_exchange(session_id, conversation, question, answer, stopped_question, user_id)
         yield ServerSentEvent(event="done", data={"session_id": session_id})
 
     except HTTPException as e:
@@ -440,6 +452,19 @@ async def telegram_webhook(
         traceback.print_exc()
 
     return {"ok": True}
+
+
+# Signing in and out (see auth.py)
+@app.post("/session", status_code=201)
+def sign_in(request: SignInRequest) -> Session:
+    """Exchange the sign-in provider's token for our own"""
+    token, expires_at = start_session(request.id_token)
+    return Session(token=token, expires_at=expires_at)
+
+
+@app.delete("/session", status_code=204, dependencies=[Depends(end_session)])
+def sign_out() -> None:
+    """End the session whose token was sent"""
 
 
 # The sidebar. Every query is limited to the user who asks, so an id from someone else's conversation is useless
