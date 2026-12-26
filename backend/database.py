@@ -17,8 +17,10 @@ import psycopg
 from ssm_secrets import get_secret
 
 MAX_TITLE_LENGTH = 60
-# The sidebar shows the newest ones; older ones stay saved
+# The sidebar shows the newest ones; the others stay saved until CHAT_LIFETIME is over
 MAX_LISTED_CONVERSATIONS = 100
+# A chat is deleted this long after its last message, for visitors and signed-in users alike
+CHAT_LIFETIME = timedelta(days=30)
 
 
 class StoredMessage(TypedDict):
@@ -142,6 +144,8 @@ def save_exchange(
                 "INSERT INTO messages (conversation_id, role, content) VALUES (%s, %s, %s)",
                 [conversation_id, role, _clean(content)],
             )
+        # Everyone's old chats, with their messages. Last, so an old chat that is continued right now stays
+        connection.execute("DELETE FROM conversations WHERE updated_at <= now() - %s", [CHAT_LIFETIME])
 
 
 def _delete_stopped(connection: psycopg.Connection[tuple[Any, ...]], conversation_id: str, question: str) -> None:
