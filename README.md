@@ -63,7 +63,7 @@ flowchart LR
 | API Gateway (REST API) | Public API with throttling (`/chat/stream`, `/session`, `/conversations`, `/health`, `/telegram-webhook`); passes answers on piece by piece | Per environment, managed by Terraform |
 | Lambda (Docker image) | FastAPI backend: prompt building, LLM calls, tools, webhook. [Lambda Web Adapter](https://github.com/aws/aws-lambda-web-adapter) turns Lambda events into web requests | Per environment, managed by Terraform |
 | ECR repository | The backend's Docker images | Created once by hand; **survives destroy** |
-| PostgreSQL (Neon) | Conversation history | Project created once by hand, tables by the migrations |
+| PostgreSQL (Neon) | Conversation history; a chat is deleted 30 days after its last message, the next time any chat is saved | Project created once by hand, tables by the migrations |
 | S3 memory bucket | Per-session notification counters (and conversations from before PostgreSQL) | Per environment, emptied on destroy |
 | S3 knowledge bucket | Questions answered by Ezz via Telegram | Created once by hand; **survives destroy** |
 | SSM Parameter Store | OpenRouter API key, Telegram bot token, webhook secret, chat ID | Created once by hand; **survives destroy** |

@@ -65,6 +65,37 @@ def test_a_new_message_moves_the_conversation_up(chats):
     assert [str(row[0]) for row in rows] == [older, newer]
 
 
+def last_used(chats, conversation_id, ago):
+    """As if the last message of this chat was that long ago"""
+    chats.execute("UPDATE conversations SET updated_at = now() - %s::interval WHERE id = %s", [ago, conversation_id])
+
+
+def test_chats_not_used_for_30_days_are_deleted_with_their_messages(chats):
+    old_visitor, old_anna, recent = new_id(), new_id(), new_id()
+    database.save_exchange(old_visitor, "Q", "A")
+    database.save_exchange(old_anna, "Q", "A", user_id="anna")
+    database.save_exchange(recent, "Q", "A")
+    last_used(chats, old_visitor, "30 days 1 minute")
+    last_used(chats, old_anna, "30 days 1 minute")
+    last_used(chats, recent, "29 days 23 hours")
+
+    new = new_id()
+    database.save_exchange(new, "Q", "A")  # any saved answer cleans up, whoever asked
+
+    assert {str(row[0]) for row in chats.execute("SELECT id FROM conversations")} == {recent, new}
+    assert {str(row[0]) for row in chats.execute("SELECT conversation_id FROM messages")} == {recent, new}
+
+
+def test_an_old_chat_that_is_continued_is_kept(chats):
+    chat = new_id()
+    database.save_exchange(chat, "Do you know Python?", "Yes, every day.")
+    last_used(chats, chat, "40 days")
+
+    database.save_exchange(chat, "And C++?", "Also.")
+
+    assert contents(chat) == ["Do you know Python?", "Yes, every day.", "And C++?", "Also."]
+
+
 def test_question_and_answer_are_saved_together_or_not_at_all(chats):
     # Make the database refuse the answer, after it has already accepted the question
     chats.execute("ALTER TABLE messages ADD CONSTRAINT no_answers CHECK (role <> 'assistant')")
