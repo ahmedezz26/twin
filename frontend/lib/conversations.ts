@@ -1,11 +1,9 @@
 // The signed-in user's saved conversations: the list in the sidebar, opening one, deleting one.
 
-import { apiFetch } from './sign-in.ts';
+import { API_URL, apiFetch } from './sign-in.ts';
 
 // Signing in and the sidebar: only on a laptop (`npm run dev`) so far. The live backend has no database for the history yet.
 export const CHAT_HISTORY = process.env.NODE_ENV === 'development';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
 export interface ConversationSummary {
     id: string;
