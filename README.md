@@ -33,7 +33,7 @@ The whole stack runs on AWS, is defined in Terraform, and is deployed through Gi
 - **Unknown-question escalation.** When a career question can't be answered from the available data, the twin records it and sends it to Ezz on Telegram.
 - **Learning loop.** When Ezz replies to that Telegram message, the answer is saved to a persistent knowledge store and used in all future conversations, with no redeploy.
 - **Lead capture.** Visitors who want to get in touch can leave an email address. It's checked for a valid format and a domain that receives email, then forwarded to Ezz on Telegram.
-- **Conversation memory.** Each chat session's history is stored in S3, so the twin keeps context across messages.
+- **Conversation memory.** Each chat session's history is stored in PostgreSQL, so the twin keeps context across messages.
 - **Infrastructure as code.** Every environment (`dev`, `test`, `prod`) is fully reproducible with Terraform and isolated by workspace.
 - **Behaviour evals.** 27 golden questions are asked to the real model, three times each. A judge model checks every answer against Ezz's data, so a prompt, data or model change that makes the twin invent facts fails its pull request.
 - **CI/CD.** Every pull request runs linting, strict type checks, tests, a frontend build, Terraform validation and a Docker build that starts the backend and checks its health. `main` accepts only pull requests with all checks green, and each merge deploys automatically and then checks that the new version answers. Environments can be deployed or destroyed from the GitHub Actions UI.
@@ -50,7 +50,8 @@ flowchart LR
     TG[Telegram] -->|POST /telegram-webhook<br/>secret header| APIGW
     APIGW --> L[Lambda<br/>FastAPI in a Docker image]
     L -->|chat completions + tools| OR[OpenRouter<br/>GPT-5 mini]
-    L -->|conversation history| S3M[S3 memory bucket<br/>per environment]
+    L -->|conversation history| PG[(PostgreSQL on Neon<br/>Frankfurt)]
+    L -->|notification counters| S3M[S3 memory bucket<br/>per environment]
     L -->|learned Q&A| S3K[S3 knowledge bucket<br/>persistent, shared]
     L -->|secrets at cold start| SSM[SSM Parameter Store<br/>SecureString]
     L -->|notifications| TG
@@ -62,7 +63,8 @@ flowchart LR
 | API Gateway (REST API) | Public API with throttling (`/chat/stream`, `/health`, `/telegram-webhook`); passes answers on piece by piece | Per environment, managed by Terraform |
 | Lambda (Docker image) | FastAPI backend: prompt building, LLM calls, tools, webhook. [Lambda Web Adapter](https://github.com/aws/aws-lambda-web-adapter) turns Lambda events into web requests | Per environment, managed by Terraform |
 | ECR repository | The backend's Docker images | Created once by hand; **survives destroy** |
-| S3 memory bucket | Conversation history and per-session notification counters | Per environment, emptied on destroy |
+| PostgreSQL (Neon) | Conversation history | Project created once by hand, tables by the migrations |
+| S3 memory bucket | Per-session notification counters (and conversations from before PostgreSQL) | Per environment, emptied on destroy |
 | S3 knowledge bucket | Questions answered by Ezz via Telegram | Created once by hand; **survives destroy** |
 | SSM Parameter Store | OpenRouter API key, Telegram bot token, webhook secret, chat ID | Created once by hand; **survives destroy** |
 | S3 state bucket | Terraform remote state with S3-native locking | Created once by hand |
@@ -253,6 +255,10 @@ Values are read with `read -s`, so they never appear on screen or in shell histo
 # OpenRouter API key (one per environment)
 read -s V && aws ssm put-parameter --name /twin/dev/openrouter_api_key --type SecureString --value "$V" --region eu-north-1 && unset V
 
+# Address of the PostgreSQL database, with its password (one per environment). On Neon, take the pooled one.
+# It must exist before the first deploy, with the tables already created (alembic upgrade head, over the direct address)
+read -s V && aws ssm put-parameter --name /twin/dev/database_url --type SecureString --value "$V" --region eu-north-1 && unset V
+
 # Telegram (shared by all environments)
 read -s V && aws ssm put-parameter --name /twin/telegram/bot_token --type SecureString --value "$V" --region eu-north-1 && unset V
 read -s V && aws ssm put-parameter --name /twin/telegram/chat_id   --type String       --value "$V" --region eu-north-1 && unset V
@@ -293,7 +299,7 @@ TELEGRAM_CHAT_ID=...
 TELEGRAM_WEBHOOK_SECRET=any-random-value-for-local-testing
 ```
 
-Locally, conversations are stored in a PostgreSQL container (AWS still uses S3), notification counters in `memory/` and learned Q&A in `knowledge/`. Both folders are git-ignored. After signing in with Google (top right), a sidebar shows that user's past chats; chatting works without signing in, just without the sidebar. The live site has neither yet. The Google client ID is public and works only on the addresses registered for it; to use your own, create a web client in Google Cloud and change it in `compose.yaml` and `frontend/components/google-button.tsx`.
+Locally, conversations are stored in a PostgreSQL container (AWS uses PostgreSQL on Neon), notification counters in `memory/` and learned Q&A in `knowledge/`. Both folders are git-ignored. After signing in with Google (top right), a sidebar shows that user's past chats; chatting works without signing in, just without the sidebar. The live site has neither yet. The Google client ID is public and works only on the addresses registered for it; to use your own, create a web client in Google Cloud and change it in `compose.yaml` and `frontend/components/google-button.tsx`.
 
 **Quick start (Docker)**
 
@@ -401,7 +407,8 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | `OPENROUTER_API_KEY_PARAM` | SSM parameter **name** of the OpenRouter key |
 | `TELEGRAM_BOT_TOKEN_PARAM`, `TELEGRAM_WEBHOOK_SECRET_PARAM`, `TELEGRAM_CHAT_ID_PARAM` | SSM parameter **names** for Telegram |
 | `KNOWLEDGE_BUCKET` | Name of the persistent knowledge bucket |
-| `S3_BUCKET`, `USE_S3` | Conversation memory storage |
+| `DATABASE_URL_PARAM` | Name of the SSM parameter with the PostgreSQL address |
+| `S3_BUCKET`, `USE_S3` | Notification counters (conversations too, when there is no database) |
 | `CORS_ORIGINS` | Allowed frontend origin(s) |
 
 ---

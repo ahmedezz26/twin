@@ -43,16 +43,13 @@ class Settings(BaseSettings):
     # Browser origins allowed to call the API
     cors_origins: CommaSeparated = ["http://localhost:3000"]
 
-    # Conversations in PostgreSQL, when this address is set (it contains a password, so it's treated as a secret)
-    database_url: SecretStr | None = None
-
     # Real sign-in (see auth.py): who signs the tokens, which app they are made for, and where the
     # provider publishes its public keys. All three, or none: then nobody can sign in.
     auth_issuer: str = ""
     auth_audience: str = ""
     auth_jwks_url: str = ""
 
-    # Otherwise conversations, and always the notification counters: local files, or S3 on Lambda
+    # Conversations without a database, and always the notification counters: local files, or S3 on Lambda
     use_s3: bool = False
     s3_bucket: str = ""
     memory_dir: Path = REPO_DIR / "memory"
@@ -70,6 +67,14 @@ class Settings(BaseSettings):
     telegram_chat_id_param: str = ""
     telegram_webhook_secret: SecretStr | None = None
     telegram_webhook_secret_param: str = ""
+    # The address contains the password. When it's set, conversations are saved in PostgreSQL
+    database_url: SecretStr | None = None
+    database_url_param: str = ""
+
+    @property
+    def uses_database(self) -> bool:
+        """Are conversations saved in PostgreSQL?"""
+        return bool(self.database_url or self.database_url_param)
 
     @model_validator(mode="after")
     def _s3_needs_a_bucket(self) -> "Settings":
@@ -85,8 +90,10 @@ class Settings(BaseSettings):
         # Whoever can change the keys on their way to us could sign in as anyone
         if self.auth_jwks_url and not self.auth_jwks_url.startswith("https://"):
             raise ValueError("AUTH_JWKS_URL must start with https://")
-        if self.auth_issuer and not self.database_url:
-            raise ValueError("Sign-in requires DATABASE_URL: only the database knows who owns a conversation")
+        if self.auth_issuer and not self.uses_database:
+            raise ValueError(
+                "Sign-in requires DATABASE_URL (or DATABASE_URL_PARAM): only the database knows who owns a conversation"
+            )
         return self
 
 

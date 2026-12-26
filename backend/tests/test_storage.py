@@ -8,19 +8,11 @@ from typing import Final
 
 import boto3
 import pytest
-from moto import mock_aws
 
 import knowledge
 import ssm_secrets
 
 REGION: Final = "eu-north-1"
-
-
-@pytest.fixture
-def fake_aws():
-    """Everything boto3 does inside this fixture goes to moto's in-memory AWS, never the real one."""
-    with mock_aws():
-        yield
 
 
 @pytest.fixture

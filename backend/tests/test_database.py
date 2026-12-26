@@ -6,6 +6,7 @@ Start PostgreSQL with `docker compose up -d --wait database`. Without it they ar
 
 import uuid
 
+import boto3
 import psycopg
 import pytest
 
@@ -137,11 +138,64 @@ def test_regenerate_replaces_the_stopped_answer(client, llm, chats):
     assert contents(chat) == ["Q", "New."]
 
 
-def test_visitor_sees_no_details_when_the_database_is_down(client, llm, settings, capfd):
-    settings.database_url = "postgresql://twin:very-secret@127.0.0.1:1/twin"  # nothing listens on port 1
+# Nothing listens on port 1
+DATABASE_IS_DOWN = "postgresql://twin:very-secret@127.0.0.1:1/twin"
+
+
+def test_the_twin_still_answers_when_the_database_is_down(client, llm, settings, capfd):
+    settings.database_url = DATABASE_IS_DOWN
+    llm.answers = [text_stream("I work on ACC.")]
+
+    received = ask(client, "What do you do?")
+
+    assert ("token", {"text": "I work on ACC."}) in received
+    assert received[-1][0] == "done"
+    logs = "".join(capfd.readouterr())
+    assert "database" in logs.lower()  # the owner can see it in the logs...
+    assert "very-secret" not in logs  # ...but never the password
+    assert not settings.memory_dir.exists()  # and nothing is quietly saved somewhere else
+
+
+def test_the_answer_survives_when_the_database_goes_down_before_saving(client, llm, chats, settings, monkeypatch):
+    load = database.load_conversation
+
+    def load_and_then_the_database_goes_down(*args):
+        conversation = load(*args)
+        settings.database_url = DATABASE_IS_DOWN
+        return conversation
+
+    monkeypatch.setattr(database, "load_conversation", load_and_then_the_database_goes_down)
+    llm.answers = [text_stream("Yes.")]
+
+    received = ask(client, "Do you know Python?")
+
+    assert ("token", {"text": "Yes."}) in received
+    assert received[-1][0] == "done"
+
+
+# --- On AWS: only the NAME of an SSM parameter is configured, and it holds the address with the password ---
+
+
+def test_address_is_read_from_ssm(client, llm, chats, settings, fake_aws):
+    ssm = boto3.client("ssm", region_name="eu-north-1")
+    ssm.put_parameter(
+        Name="/twin/test/database_url", Value=settings.database_url.get_secret_value(), Type="SecureString"
+    )
+    settings.database_url = None
+    settings.database_url_param = "/twin/test/database_url"
+    llm.answers = [text_stream("Hello.")]
+
+    chat = ask(client, "Hi")[-1][1]["session_id"]
+
+    assert contents(chat) == ["Hi", "Hello."]
+    assert not settings.memory_dir.exists()
+
+
+def test_missing_ssm_parameter_is_an_error_not_a_switch_to_files(client, llm, settings, fake_aws):
+    settings.database_url_param = "/twin/test/does-not-exist"
 
     received = ask(client, "Hi")
 
     assert received[-1] == ("error", {"message": "Something went wrong, please try again"})
-    assert "very-secret" not in "".join(capfd.readouterr())
-    assert llm.calls == []  # no money spent on an answer that can't be saved
+    assert llm.calls == []
+    assert not settings.memory_dir.exists()

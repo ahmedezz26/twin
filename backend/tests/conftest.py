@@ -16,6 +16,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from moto import mock_aws
 from psycopg import sql
 
 import config
@@ -25,6 +26,7 @@ import config
 SAFE_DEFAULTS: dict[str, Any] = {
     "_env_file": None,
     "database_url": None,
+    "database_url_param": "",
     "auth_issuer": "",
     "auth_audience": "",
     "auth_jwks_url": "",
@@ -138,6 +140,13 @@ def telegram(monkeypatch):
     monkeypatch.setattr(tools, "send_telegram", fake_send)
     monkeypatch.setattr(server, "send_telegram", fake_send)
     return sent
+
+
+@pytest.fixture
+def fake_aws():
+    """Everything boto3 does inside this fixture goes to moto's in-memory AWS, never the real one."""
+    with mock_aws():
+        yield
 
 
 # --- A real PostgreSQL, for the tests that ask for the `chats` fixture ---

@@ -16,6 +16,10 @@ locals {
   # so the key never ends up in the Terraform state
   openrouter_key_param = "/${var.project_name}/${var.environment}/openrouter_api_key"
 
+  # SSM parameter holding the address of the PostgreSQL database, with its password - also created by hand.
+  # It must exist before a deploy: without it the chat can't save or load conversations
+  database_url_param = "/${var.project_name}/${var.environment}/database_url"
+
   # Telegram bot settings (bot token, webhook secret, chat id) - also created by hand in SSM,
   # shared by all environments because there is one bot
   telegram_param_prefix = "/${var.project_name}/telegram"
@@ -34,6 +38,7 @@ locals {
     OPENROUTER_API_KEY_PARAM    = local.openrouter_key_param
     KNOWLEDGE_BUCKET            = local.knowledge_bucket
     # Parameter names only - the Lambda reads the values from SSM at runtime
+    DATABASE_URL_PARAM            = local.database_url_param
     TELEGRAM_BOT_TOKEN_PARAM      = "${local.telegram_param_prefix}/bot_token"
     TELEGRAM_WEBHOOK_SECRET_PARAM = "${local.telegram_param_prefix}/webhook_secret"
     TELEGRAM_CHAT_ID_PARAM        = "${local.telegram_param_prefix}/chat_id"
@@ -139,7 +144,7 @@ resource "aws_iam_role_policy_attachment" "lambda_basic" {
   role       = aws_iam_role.lambda_role.name
 }
 
-# Allow the Lambda to read only the OpenRouter API key and the Telegram parameters
+# Allow the Lambda to read only the OpenRouter API key, the database address and the Telegram parameters
 resource "aws_iam_role_policy" "lambda_ssm_openrouter_key" {
   name = "${local.name_prefix}-read-openrouter-key"
   role = aws_iam_role.lambda_role.id
@@ -152,6 +157,7 @@ resource "aws_iam_role_policy" "lambda_ssm_openrouter_key" {
         Action = "ssm:GetParameter"
         Resource = [
           "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${local.openrouter_key_param}",
+          "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${local.database_url_param}",
           "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${local.telegram_param_prefix}/*",
         ]
       }
