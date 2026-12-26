@@ -60,7 +60,7 @@ flowchart LR
 | Component | Purpose | Lifecycle |
 |---|---|---|
 | CloudFront + S3 (frontend) | Serves the static Next.js site | Per environment, managed by Terraform |
-| API Gateway (REST API) | Public API with throttling (`/chat/stream`, `/health`, `/telegram-webhook`); passes answers on piece by piece | Per environment, managed by Terraform |
+| API Gateway (REST API) | Public API with throttling (`/chat/stream`, `/session`, `/conversations`, `/health`, `/telegram-webhook`); passes answers on piece by piece | Per environment, managed by Terraform |
 | Lambda (Docker image) | FastAPI backend: prompt building, LLM calls, tools, webhook. [Lambda Web Adapter](https://github.com/aws/aws-lambda-web-adapter) turns Lambda events into web requests | Per environment, managed by Terraform |
 | ECR repository | The backend's Docker images | Created once by hand; **survives destroy** |
 | PostgreSQL (Neon) | Conversation history | Project created once by hand, tables by the migrations |
