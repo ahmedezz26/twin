@@ -25,6 +25,9 @@ import config
 SAFE_DEFAULTS: dict[str, Any] = {
     "_env_file": None,
     "database_url": None,
+    "auth_issuer": "",
+    "auth_audience": "",
+    "auth_jwks_url": "",
     "pretend_user": "",
     "use_s3": False,
     "s3_bucket": "",
