@@ -14,7 +14,10 @@ interface SidebarProps {
     onUnfold: () => void;
 }
 
-/** Past chats on the left, newest first. On a phone it slides over the chat instead of taking its space. */
+/**
+ * The signed-in user's past chats on the left, newest first. Nobody else sees it.
+ * On a phone it slides over the chat instead of taking its space.
+ */
 export default function Sidebar({
     conversations,
     currentId,
@@ -28,7 +31,7 @@ export default function Sidebar({
     onUnfold,
 }: SidebarProps) {
     return (
-        <>
+        <div className="hidden signed-in:contents">
             {visibleOnPhone && (
                 <button
                     onClick={onFold}
@@ -114,6 +117,6 @@ export default function Sidebar({
                     })}
                 </ul>
             </nav>
-        </>
+        </div>
     );
 }

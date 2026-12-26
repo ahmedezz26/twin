@@ -20,8 +20,10 @@ services:
     # Conversations go to the database below ("database" is its name inside Docker)
     environment:
       DATABASE_URL: postgresql://twin:local-only@database:5432/twin
-      # Until there is a real sign-in, everyone on this laptop is this user (the app refuses to start with it on Lambda)
-      PRETEND_USER: local-user
+      # Sign in with Google (see backend/auth.py). The client ID is public: it is also in the page (frontend/components/google-button.tsx)
+      AUTH_ISSUER: https://accounts.google.com
+      AUTH_AUDIENCE: 91984747500-cs3cebmt04rr0553ksabc3u3mciutqi2.apps.googleusercontent.com
+      AUTH_JWKS_URL: https://www.googleapis.com/oauth2/v3/certs
     depends_on:
       database:
         condition: service_healthy

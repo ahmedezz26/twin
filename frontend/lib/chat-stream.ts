@@ -1,6 +1,8 @@
 // Reads the answer of POST /chat/stream while it is still arriving (Server-Sent Events).
 // The browser's own EventSource can only send GET requests, so this uses fetch and reads the body itself.
 
+import { apiFetch } from './sign-in.ts';
+
 export type ChatEvent =
     | { type: 'status'; texts: string[] } // playful lines to show while waiting
     | { type: 'token'; text: string } // the next piece of the answer
@@ -72,7 +74,7 @@ export async function* streamChat(
     stoppedQuestion: string | undefined, // the visitor stopped its answer: the server forgets it
     signal: AbortSignal
 ): AsyncGenerator<ChatEvent> {
-    const response = await fetch(`${API_URL}/chat/stream`, {
+    const response = await apiFetch(`${API_URL}/chat/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message, session_id: sessionId || undefined, stopped_question: stoppedQuestion }),

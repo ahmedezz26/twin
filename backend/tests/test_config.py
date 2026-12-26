@@ -85,25 +85,6 @@ def test_lambda_environment_set_by_terraform_is_valid(monkeypatch):
     assert settings.telegram_chat_id_param == "/twin/telegram/chat_id"
 
 
-# --- The pretend user: only ever on a laptop -----------------------------------------
-
-
-def test_there_is_no_pretend_user_by_default():
-    assert make().pretend_user == ""
-
-
-def test_pretend_user_on_lambda_stops_the_app(monkeypatch):
-    monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "twin-dev-backend")  # Lambda always sets this one
-
-    with pytest.raises(ValidationError, match="PRETEND_USER"):
-        make(pretend_user="anna", database_url="postgresql://x")
-
-
-def test_pretend_user_needs_a_database():
-    with pytest.raises(ValidationError, match="DATABASE_URL"):
-        make(pretend_user="anna")
-
-
 # --- Sign-in --------------------------------------------------------------------------
 
 
@@ -119,3 +100,12 @@ def test_half_configured_sign_in_stops_the_app(missing):
 def test_the_public_keys_must_come_over_https():
     with pytest.raises(ValidationError, match="AUTH_JWKS_URL"):
         make(auth_issuer="https://a.example", auth_audience="app", auth_jwks_url="http://a.example/jwks")
+
+
+def test_sign_in_needs_a_database():
+    values = {"auth_issuer": "https://a.example", "auth_audience": "app", "auth_jwks_url": "https://a.example/jwks"}
+
+    with pytest.raises(ValidationError, match="DATABASE_URL"):
+        make(**values)
+
+    assert make(**values, database_url="postgresql://x").auth_audience == "app"
