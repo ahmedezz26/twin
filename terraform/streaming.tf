@@ -1,12 +1,28 @@
 # The streaming backend: the Docker image on Lambda, behind a REST API that passes answers on piece by piece.
 
 locals {
-  # Only these reach the backend. No catch-all route: /conversations has no real sign-in yet and must stay private.
+  # Only these reach the backend, everything else gets a 403. No catch-all route: /chat and /docs stay private.
+  # Who may see which chat is decided by the backend (auth.py). OPTIONS: the browser asks permission first (CORS).
+  # backend/tests/test_routes.py compares this list with the backend.
   api_routes = {
     "POST /chat/stream"      = { resource = aws_api_gateway_resource.chat_stream.id, method = "POST" }
-    "OPTIONS /chat/stream"   = { resource = aws_api_gateway_resource.chat_stream.id, method = "OPTIONS" } # the browser asks permission first (CORS)
+    "OPTIONS /chat/stream"   = { resource = aws_api_gateway_resource.chat_stream.id, method = "OPTIONS" }
     "GET /health"            = { resource = aws_api_gateway_resource.health.id, method = "GET" }
     "POST /telegram-webhook" = { resource = aws_api_gateway_resource.telegram_webhook.id, method = "POST" }
+
+    # Signing in and out
+    "POST /session"    = { resource = aws_api_gateway_resource.session.id, method = "POST" }
+    "DELETE /session"  = { resource = aws_api_gateway_resource.session.id, method = "DELETE" }
+    "OPTIONS /session" = { resource = aws_api_gateway_resource.session.id, method = "OPTIONS" }
+
+    # A signed-in user's own chats
+    "GET /conversations"                             = { resource = aws_api_gateway_resource.conversations.id, method = "GET" }
+    "OPTIONS /conversations"                         = { resource = aws_api_gateway_resource.conversations.id, method = "OPTIONS" }
+    "GET /conversations/{conversation_id}"           = { resource = aws_api_gateway_resource.conversation.id, method = "GET" }
+    "DELETE /conversations/{conversation_id}"        = { resource = aws_api_gateway_resource.conversation.id, method = "DELETE" }
+    "OPTIONS /conversations/{conversation_id}"       = { resource = aws_api_gateway_resource.conversation.id, method = "OPTIONS" }
+    "POST /conversations/{conversation_id}/claim"    = { resource = aws_api_gateway_resource.claim.id, method = "POST" }
+    "OPTIONS /conversations/{conversation_id}/claim" = { resource = aws_api_gateway_resource.claim.id, method = "OPTIONS" }
   }
 }
 
@@ -62,13 +78,38 @@ resource "aws_api_gateway_resource" "telegram_webhook" {
   path_part   = "telegram-webhook"
 }
 
+resource "aws_api_gateway_resource" "session" {
+  rest_api_id = aws_api_gateway_rest_api.main.id
+  parent_id   = aws_api_gateway_rest_api.main.root_resource_id
+  path_part   = "session"
+}
+
+resource "aws_api_gateway_resource" "conversations" {
+  rest_api_id = aws_api_gateway_rest_api.main.id
+  parent_id   = aws_api_gateway_rest_api.main.root_resource_id
+  path_part   = "conversations"
+}
+
+# The braces mean "any value here": the id of one chat
+resource "aws_api_gateway_resource" "conversation" {
+  rest_api_id = aws_api_gateway_rest_api.main.id
+  parent_id   = aws_api_gateway_resource.conversations.id
+  path_part   = "{conversation_id}"
+}
+
+resource "aws_api_gateway_resource" "claim" {
+  rest_api_id = aws_api_gateway_rest_api.main.id
+  parent_id   = aws_api_gateway_resource.conversation.id
+  path_part   = "claim"
+}
+
 resource "aws_api_gateway_method" "backend" {
   for_each = local.api_routes
 
   rest_api_id   = aws_api_gateway_rest_api.main.id
   resource_id   = each.value.resource
   http_method   = each.value.method
-  authorization = "NONE" # public website; the webhook checks Telegram's secret itself
+  authorization = "NONE" # public website; the backend checks sessions and Telegram's secret itself
 }
 
 resource "aws_api_gateway_integration" "backend" {
