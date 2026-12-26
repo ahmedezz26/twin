@@ -127,6 +127,47 @@ def test_saving_into_someone_elses_conversation_is_refused(chats):
     assert len(database.load_conversation(bens, "ben")) == 2
 
 
+# --- Keep a chat that was started before signing in -------------------------------------------
+
+
+def test_a_chat_started_as_a_visitor_can_be_kept_after_signing_in(client, anna):
+    save("anna", "Later question")
+    chat = save(None, "Asked before signing in")
+
+    assert client.post(f"/conversations/{chat}/claim").status_code == 204
+    assert client.post(f"/conversations/{chat}/claim").status_code == 204  # asking twice does no harm
+
+    assert {c["title"] for c in client.get("/conversations").json()} == {"Later question", "Asked before signing in"}
+    assert len(client.get(f"/conversations/{chat}").json()["messages"]) == 2
+
+
+def test_nobody_can_take_over_someone_elses_chat(client, anna):
+    bens = save("ben", "Private")
+    missing = str(uuid.uuid4())
+
+    response = client.post(f"/conversations/{bens}/claim")
+
+    assert response.status_code == 404
+    assert response.json() == client.post(f"/conversations/{missing}/claim").json()
+    assert client.get("/conversations").json() == []
+    assert len(database.load_conversation(bens, "ben")) == 2  # still theirs
+
+
+def test_a_visitor_cannot_claim_a_chat(client, chats):
+    chat = save(None)
+
+    assert client.post(f"/conversations/{chat}/claim").status_code == 401
+    assert chats.execute("SELECT user_id FROM conversations").fetchone() == (None,)
+
+
+def test_a_kept_chat_is_private_from_then_on(chats):
+    chat = save(None)
+    assert database.claim_conversation(chat, "anna")
+
+    with pytest.raises(database.NotYourConversationError):
+        database.load_conversation(chat)  # whoever only knows its id
+
+
 # --- Chatting with and without a user ---------------------------------------------------------
 
 

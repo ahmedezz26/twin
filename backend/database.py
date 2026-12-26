@@ -75,6 +75,17 @@ def delete_conversation(conversation_id: str, user_id: str) -> bool:
         return deleted.rowcount == 1
 
 
+def claim_conversation(conversation_id: str, user_id: str) -> bool:
+    """Give a conversation that was started before signing in to this user; False if it doesn't exist or isn't free"""
+    with _connect() as connection:
+        # Checked and changed in one step: of two users asking at the same moment, only one can get it
+        claimed = connection.execute(
+            "UPDATE conversations SET user_id = %s WHERE id = %s AND (user_id IS NULL OR user_id = %s)",
+            [user_id, conversation_id, user_id],
+        )
+        return claimed.rowcount == 1
+
+
 def load_conversation(conversation_id: str, user_id: str | None = None) -> list[StoredMessage]:
     """What was said before, to continue a conversation (empty if it doesn't exist yet).
 

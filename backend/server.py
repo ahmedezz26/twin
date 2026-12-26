@@ -442,6 +442,13 @@ def open_conversation(conversation_id: UUID, user_id: SignedInUser) -> dict[str,
     return {"messages": messages}
 
 
+@app.post("/conversations/{conversation_id}/claim", status_code=204)
+def claim_conversation(conversation_id: UUID, user_id: SignedInUser) -> None:
+    """Keep a conversation that I started before signing in"""
+    if not database.claim_conversation(str(conversation_id), user_id):
+        raise conversation_not_found()
+
+
 @app.delete("/conversations/{conversation_id}", status_code=204)
 def delete_conversation(conversation_id: UUID, user_id: SignedInUser) -> None:
     """Delete one of my conversations for good"""

@@ -7,6 +7,7 @@ import StatusLine from '@/components/status-line';
 import { pace, streamChat, wakeBackend } from '@/lib/chat-stream';
 import {
     CHAT_HISTORY,
+    claimConversation,
     deleteConversation,
     listConversations,
     openConversation,
@@ -63,6 +64,7 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
     // The "working on it" lines; null once the answer itself is being written
     const [statusTexts, setStatusTexts] = useState<string[] | null>(null);
     const abortRef = useRef<AbortController | null>(null);
+    const visitorChatRef = useRef<string | null>(null); // a chat without an owner, kept when its visitor signs in
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
 
@@ -84,10 +86,16 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
         setHistoryProblem(problem);
     };
 
+    const keepVisitorChat = async () => {
+        // Signing in while the first answer is being written: not saved yet, so this runs again after the answer
+        if (visitorChatRef.current && (await claimConversation(visitorChatRef.current))) visitorChatRef.current = null;
+    };
+
     const refreshConversations = () => {
         const user = currentSignIn(); // not `signIn`: that one is old when an answer took a while
         if (!CHAT_HISTORY || !user || user.expired) return;
-        listConversations()
+        keepVisitorChat()
+            .then(listConversations)
             .then((list) => {
                 setConversations(list);
                 setHistoryProblem('');
@@ -162,6 +170,7 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
         setIsLoading(true);
         setStatusTexts([]);
 
+        if (!currentSignIn()) visitorChatRef.current = sessionId;
         const abort = new AbortController();
         abortRef.current = abort;
         const answerId = crypto.randomUUID();
