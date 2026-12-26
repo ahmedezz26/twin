@@ -13,6 +13,8 @@ import {
     type ConversationSummary,
 } from '@/lib/conversations';
 import { applySavedFold, setSidebarFolded } from '@/lib/sidebar-folded';
+import { applySignIn, currentSignIn, SignInExpiredError, type SignIn } from '@/lib/sign-in';
+import { useSignIn } from '@/lib/use-sign-in';
 
 // How fast an answer is shown. Lower is slower; the model itself writes about 1000 characters per second
 const CHARACTERS_PER_SECOND = 250;
@@ -33,7 +35,22 @@ function formatTime(timestamp: Date): string {
         : timestamp.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+/** Starts the chat afresh when someone signs out or another user signs in, so nobody sees the last user's messages */
 export default function Twin() {
+    const signIn = useSignIn();
+    useLayoutEffect(applySignIn, [signIn]);
+    const userId = signIn?.userId ?? null;
+    const [lastUserId, setLastUserId] = useState(userId);
+    const [chatKey, setChatKey] = useState(0);
+    if (userId !== lastUserId) {
+        setLastUserId(userId);
+        // A visitor who signs in keeps the chat on the screen
+        if (lastUserId) setChatKey(chatKey + 1);
+    }
+    return <Chat key={chatKey} signIn={signIn} />;
+}
+
+function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
     const [messages, setMessages] = useState<Message[]>([]);
     const [input, setInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
@@ -61,19 +78,23 @@ export default function Twin() {
     // Leaving the page stops the answer too
     useEffect(() => () => abortRef.current?.abort(), []);
 
+    const showHistoryProblem = (error: unknown, problem: string) => {
+        if (error instanceof SignInExpiredError) return; // the page already asks to sign in again
+        console.error('Error:', error);
+        setHistoryProblem(problem);
+    };
+
     const refreshConversations = () => {
-        if (!CHAT_HISTORY) return;
+        const user = currentSignIn(); // not `signIn`: that one is old when an answer took a while
+        if (!CHAT_HISTORY || !user || user.expired) return;
         listConversations()
             .then((list) => {
                 setConversations(list);
                 setHistoryProblem('');
             })
-            .catch((error) => {
-                console.error('Error:', error);
-                setHistoryProblem("I couldn't load your chats.");
-            });
+            .catch((error) => showHistoryProblem(error, "I couldn't load your chats."));
     };
-    useEffect(refreshConversations, []);
+    useEffect(refreshConversations, [signIn?.token]);
 
     const startNewChat = () => {
         setMessages([]);
@@ -98,8 +119,7 @@ export default function Twin() {
             setHistoryProblem('');
             setShowSidebar(false);
         } catch (error) {
-            console.error('Error:', error);
-            setHistoryProblem("I couldn't open that chat.");
+            showHistoryProblem(error, "I couldn't open that chat.");
         } finally {
             setIsOpening(false);
         }
@@ -112,8 +132,7 @@ export default function Twin() {
             if (conversation.id === sessionId) startNewChat();
             refreshConversations();
         } catch (error) {
-            console.error('Error:', error);
-            setHistoryProblem("I couldn't delete that chat.");
+            showHistoryProblem(error, "I couldn't delete that chat.");
         }
     };
 
@@ -176,13 +195,16 @@ export default function Twin() {
             if (abort.signal.aborted) {
                 showAnswer(question);
             } else {
-                console.error('Error:', error);
+                const mustSignIn = error instanceof SignInExpiredError;
+                if (!mustSignIn) console.error('Error:', error);
                 const errorMessage: Message = {
                     id: crypto.randomUUID(),
                     role: 'assistant',
-                    content: answer
-                        ? 'Sorry, I lost my train of thought halfway through. Please ask me again.'
-                        : 'Sorry, I encountered an error. Please try again.',
+                    content: mustSignIn
+                        ? 'Your sign-in has expired. Please sign in again at the top of the page, then ask me once more.'
+                        : answer
+                          ? 'Sorry, I lost my train of thought halfway through. Please ask me again.'
+                          : 'Sorry, I encountered an error. Please try again.',
                     timestamp: new Date(),
                 };
                 setMessages(prev => [...prev, errorMessage]);
@@ -237,7 +259,7 @@ export default function Twin() {
             <div className="flex flex-col flex-1 min-w-0 h-full bg-gray-50">
                 {/* Header */}
                 <div className="flex items-center gap-3 bg-gradient-to-r from-slate-700 to-slate-800 text-white p-4">
-                    {CHAT_HISTORY && (
+                    {CHAT_HISTORY && signIn && !signIn.expired && (
                         <button
                             onClick={() => setShowSidebar(true)}
                             aria-label="Show your chats"

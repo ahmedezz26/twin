@@ -97,7 +97,7 @@ flowchart LR
 │   ├── resources.py           # Loads resume, LinkedIn, summary, facts and style from data/
 │   ├── tools.py               # LLM tools, Telegram sender, per-session notification limit
 │   ├── knowledge.py           # Learned Q&A store (S3 in AWS, local folder in development)
-│   ├── auth.py                # Who is asking: verifies sign-in tokens (JWT); a pretend user in local development
+│   ├── auth.py                # Who is asking: verifies sign-in tokens (JWT)
 │   ├── database.py            # Conversations in PostgreSQL (local development for now): all the SQL
 │   ├── migrations/            # Alembic migrations that create the database tables
 │   ├── ssm_secrets.py         # Reads secrets from .env locally or SSM Parameter Store on Lambda
@@ -111,8 +111,9 @@ flowchart LR
 │   └── data/                  # Source of truth for the twin's knowledge
 ├── frontend/
 │   ├── app/                   # Next.js app router (layout, page, styles)
-│   ├── components/            # Chat UI (twin.tsx) and the rotating status line
+│   ├── components/            # Chat UI (twin.tsx), sidebar, account (sign in, sign out), status line
 │   ├── lib/chat-stream.ts     # Reads the streamed answer and paces the words
+│   ├── lib/sign-in.ts         # Who is signed in; sends the token with every request
 │   └── public/                # Static assets (avatar)
 ├── terraform/
 │   ├── main.tf                # Buckets, CloudFront, IAM role and domain
@@ -292,7 +293,7 @@ TELEGRAM_CHAT_ID=...
 TELEGRAM_WEBHOOK_SECRET=any-random-value-for-local-testing
 ```
 
-Locally, conversations are stored in a PostgreSQL container (AWS still uses S3), notification counters in `memory/` and learned Q&A in `knowledge/`. Both folders are git-ignored. The page also shows a sidebar with past chats. There is no sign-in yet, so everyone on the machine is the same pretend user (`PRETEND_USER` in `compose.yaml`); the live site has no sidebar, and the backend refuses to start on Lambda with a pretend user.
+Locally, conversations are stored in a PostgreSQL container (AWS still uses S3), notification counters in `memory/` and learned Q&A in `knowledge/`. Both folders are git-ignored. After signing in with Google (top right), a sidebar shows that user's past chats; chatting works without signing in, just without the sidebar. The live site has neither yet. The Google client ID is public and works only on the addresses registered for it; to use your own, create a web client in Google Cloud and change it in `compose.yaml` and `frontend/components/google-button.tsx`.
 
 **Quick start (Docker)**
 

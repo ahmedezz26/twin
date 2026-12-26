@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { CHAT_HISTORY } from "@/lib/conversations";
 import { APPLY_SAVED_FOLD } from "@/lib/sidebar-folded";
+import { APPLY_SIGN_IN } from "@/lib/sign-in";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -28,7 +29,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       {CHAT_HISTORY && (
         <head>
-          <script dangerouslySetInnerHTML={{ __html: APPLY_SAVED_FOLD }} />
+          <script dangerouslySetInnerHTML={{ __html: `${APPLY_SAVED_FOLD};${APPLY_SIGN_IN}` }} />
         </head>
       )}
       <body className="min-h-full flex flex-col">{children}</body>

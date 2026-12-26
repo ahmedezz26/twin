@@ -74,15 +74,6 @@ def test_the_public_keys_are_downloaded_only_once(client, provider):
     assert provider == [f"{ISSUER}/jwks.json"]
 
 
-def test_a_token_beats_the_pretend_user(client, provider, monkeypatch):
-    monkeypatch.setattr(config, "_settings", config.get_settings().model_copy(update={"pretend_user": "local-user"}))
-    save("anna", "Anna's question")
-
-    response = client.get("/conversations", headers=bearer(make_token()))
-
-    assert [c["title"] for c in response.json()] == ["Anna's question"]
-
-
 # --- Refused ---------------------------------------------------------------------------
 
 

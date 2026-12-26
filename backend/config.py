@@ -52,11 +52,6 @@ class Settings(BaseSettings):
     auth_audience: str = ""
     auth_jwks_url: str = ""
 
-    # Laptop only: act as this signed-in user when a request has no token (see auth.py)
-    pretend_user: str = ""
-    # Lambda always sets this variable, so it tells us where we run
-    aws_lambda_function_name: str = ""
-
     # Otherwise conversations, and always the notification counters: local files, or S3 on Lambda
     use_s3: bool = False
     s3_bucket: str = ""
@@ -90,15 +85,8 @@ class Settings(BaseSettings):
         # Whoever can change the keys on their way to us could sign in as anyone
         if self.auth_jwks_url and not self.auth_jwks_url.startswith("https://"):
             raise ValueError("AUTH_JWKS_URL must start with https://")
-        return self
-
-    @model_validator(mode="after")
-    def _pretend_user_only_on_a_laptop(self) -> "Settings":
-        # Everyone would be the same user and see the same private history: better not to start at all
-        if self.pretend_user and self.aws_lambda_function_name:
-            raise ValueError("PRETEND_USER is for local development and must never be set on Lambda")
-        if self.pretend_user and not self.database_url:
-            raise ValueError("PRETEND_USER requires DATABASE_URL: only the database knows who owns a conversation")
+        if self.auth_issuer and not self.database_url:
+            raise ValueError("Sign-in requires DATABASE_URL: only the database knows who owns a conversation")
         return self
 
 

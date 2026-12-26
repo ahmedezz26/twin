@@ -1,6 +1,8 @@
-// The visitor's saved conversations: the list in the sidebar, opening one, deleting one.
+// The signed-in user's saved conversations: the list in the sidebar, opening one, deleting one.
 
-// Only on a laptop (`npm run dev`), where the backend has a pretend user. The live page has no sign-in yet, so no history.
+import { apiFetch } from './sign-in.ts';
+
+// Signing in and the sidebar: only on a laptop (`npm run dev`) so far. The live backend has no database for the history yet.
 export const CHAT_HISTORY = process.env.NODE_ENV === 'development';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
@@ -18,7 +20,7 @@ export interface SavedMessage {
 }
 
 async function request(path: string, method = 'GET'): Promise<Response> {
-    const response = await fetch(`${API_URL}${path}`, { method });
+    const response = await apiFetch(`${API_URL}${path}`, { method });
     if (!response.ok) throw new Error(`${method} ${path} failed: ${response.status}`);
     return response;
 }

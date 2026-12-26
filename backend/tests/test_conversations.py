@@ -7,14 +7,16 @@ import uuid
 
 import pytest
 
+import auth
 import database
+import server
 from tests.test_stream import ask, text_stream
 
 
 @pytest.fixture
-def anna(chats, settings):
-    """Requests are made as Anna (see auth.py)."""
-    settings.pretend_user = "anna"
+def anna(chats, monkeypatch):
+    """Requests are made as Anna. How a token proves that is tested in test_auth.py."""
+    monkeypatch.setitem(server.app.dependency_overrides, auth.current_user, lambda: "anna")
 
 
 def save(user_id, question="Q", answer="A", conversation_id=None):

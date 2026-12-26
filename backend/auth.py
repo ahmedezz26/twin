@@ -3,8 +3,6 @@
 A signed-in user sends a token (a JWT) with every request: "Authorization: Bearer <token>". Anyone can read or
 write such a token, so it only counts when its signature was made with the sign-in provider's private key.
 We check that with the provider's public keys (AUTH_JWKS_URL), without asking the provider about each request.
-
-On a laptop, a request without a token can act as the pretend user (PRETEND_USER, refused on Lambda, see config.py).
 """
 
 import logging
@@ -55,7 +53,7 @@ def current_user(authorization: Annotated[str | None, Header()] = None) -> str |
     A bad token is an error, not a visitor: a chat would otherwise lose its owner when a sign-in expires.
     """
     if authorization is None:
-        return get_settings().pretend_user or None
+        return None
 
     scheme, _, token = authorization.partition(" ")
     try:

@@ -3,6 +3,9 @@
 /* `folded:...` applies while the visitor has folded the sidebar (lib/sidebar-folded.ts) */
 @custom-variant folded (&:where([data-sidebar='folded'] *));
 
+/* `signed-in:...` applies while someone is signed in (lib/sign-in.ts) */
+@custom-variant signed-in (&:where([data-signed-in] *));
+
 /* Smooth scrolling animation keyframe */
 @keyframes bounce {
   0%,
