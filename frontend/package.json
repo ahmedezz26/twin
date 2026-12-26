@@ -4,10 +4,10 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build && node scripts/add-csp.mjs",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test 'lib/**/*.test.mjs'"
+    "test": "node --test 'lib/**/*.test.mjs' 'scripts/**/*.test.mjs'"
   },
   "dependencies": {
     "lucide-react": "^1.48.0",

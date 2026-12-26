@@ -170,6 +170,19 @@ resource "aws_iam_role_policy_attachment" "lambda_s3" {
   role       = aws_iam_role.lambda_role.name
 }
 
+# No other website may show our page inside its own, to trick visitors into clicking things on it (clickjacking).
+# The rest of the Content Security Policy is in the pages themselves (frontend/scripts/add-csp.mjs): browsers apply both.
+resource "aws_cloudfront_response_headers_policy" "frontend" {
+  name = "${local.name_prefix}-frontend-headers"
+
+  security_headers_config {
+    content_security_policy {
+      content_security_policy = "frame-ancestors 'none'"
+      override                = true
+    }
+  }
+}
+
 # CloudFront distribution
 resource "aws_cloudfront_distribution" "main" {
   aliases = local.aliases
@@ -210,10 +223,11 @@ resource "aws_cloudfront_distribution" "main" {
       }
     }
 
-    viewer_protocol_policy = "redirect-to-https"
-    min_ttl                = 0
-    default_ttl            = 3600
-    max_ttl                = 86400
+    viewer_protocol_policy     = "redirect-to-https"
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.frontend.id
+    min_ttl                    = 0
+    default_ttl                = 3600
+    max_ttl                    = 86400
   }
 
   restrictions {
