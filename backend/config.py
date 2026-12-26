@@ -46,7 +46,13 @@ class Settings(BaseSettings):
     # Conversations in PostgreSQL, when this address is set (it contains a password, so it's treated as a secret)
     database_url: SecretStr | None = None
 
-    # Laptop only: act as this signed-in user, until there is a real sign-in (see auth.py)
+    # Real sign-in (see auth.py): who signs the tokens, which app they are made for, and where the
+    # provider publishes its public keys. All three, or none: then nobody can sign in.
+    auth_issuer: str = ""
+    auth_audience: str = ""
+    auth_jwks_url: str = ""
+
+    # Laptop only: act as this signed-in user when a request has no token (see auth.py)
     pretend_user: str = ""
     # Lambda always sets this variable, so it tells us where we run
     aws_lambda_function_name: str = ""
@@ -74,6 +80,16 @@ class Settings(BaseSettings):
     def _s3_needs_a_bucket(self) -> "Settings":
         if self.use_s3 and not self.s3_bucket:
             raise ValueError("USE_S3=true requires S3_BUCKET to be set")
+        return self
+
+    @model_validator(mode="after")
+    def _sign_in_is_complete(self) -> "Settings":
+        values = (self.auth_issuer, self.auth_audience, self.auth_jwks_url)
+        if any(values) and not all(values):
+            raise ValueError("AUTH_ISSUER, AUTH_AUDIENCE and AUTH_JWKS_URL must be set together")
+        # Whoever can change the keys on their way to us could sign in as anyone
+        if self.auth_jwks_url and not self.auth_jwks_url.startswith("https://"):
+            raise ValueError("AUTH_JWKS_URL must start with https://")
         return self
 
     @model_validator(mode="after")

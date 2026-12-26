@@ -102,3 +102,20 @@ def test_pretend_user_on_lambda_stops_the_app(monkeypatch):
 def test_pretend_user_needs_a_database():
     with pytest.raises(ValidationError, match="DATABASE_URL"):
         make(pretend_user="anna")
+
+
+# --- Sign-in --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("missing", ["auth_issuer", "auth_audience", "auth_jwks_url"])
+def test_half_configured_sign_in_stops_the_app(missing):
+    values = {"auth_issuer": "https://a.example", "auth_audience": "app", "auth_jwks_url": "https://a.example/jwks"}
+    values[missing] = ""
+
+    with pytest.raises(ValidationError, match="AUTH_ISSUER"):
+        make(**values)
+
+
+def test_the_public_keys_must_come_over_https():
+    with pytest.raises(ValidationError, match="AUTH_JWKS_URL"):
+        make(auth_issuer="https://a.example", auth_audience="app", auth_jwks_url="http://a.example/jwks")
