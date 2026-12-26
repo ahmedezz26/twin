@@ -35,6 +35,15 @@ export async function openConversation(id: string): Promise<SavedMessage[]> {
     return (await (await request(`/conversations/${id}`)).json()).messages;
 }
 
+/** Puts a chat that was started before signing in into the user's account. False: nothing of it is saved yet. */
+export async function claimConversation(id: string): Promise<boolean> {
+    const path = `/conversations/${id}/claim`;
+    const response = await apiFetch(`${API_URL}${path}`, { method: 'POST' });
+    if (response.status === 404) return false;
+    if (!response.ok) throw new Error(`POST ${path} failed: ${response.status}`);
+    return true;
+}
+
 export async function deleteConversation(id: string): Promise<void> {
     await request(`/conversations/${id}`, 'DELETE');
 }
