@@ -2,9 +2,6 @@
 
 import { API_URL, apiFetch } from './sign-in.ts';
 
-// Signing in and the sidebar: only on a laptop (`npm run dev`) so far. The live backend has no database for the history yet.
-export const CHAT_HISTORY = process.env.NODE_ENV === 'development';
-
 export interface ConversationSummary {
     id: string;
     title: string | null;

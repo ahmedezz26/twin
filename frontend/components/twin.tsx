@@ -6,7 +6,6 @@ import Sidebar from '@/components/sidebar';
 import StatusLine from '@/components/status-line';
 import { pace, streamChat, wakeBackend } from '@/lib/chat-stream';
 import {
-    CHAT_HISTORY,
     claimConversation,
     deleteConversation,
     listConversations,
@@ -93,7 +92,7 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
 
     const refreshConversations = () => {
         const user = currentSignIn(); // not `signIn`: that one is old when an answer took a while
-        if (!CHAT_HISTORY || !user || user.expired) return;
+        if (!user || user.expired) return;
         keepVisitorChat()
             .then(listConversations)
             .then((list) => {
@@ -247,28 +246,26 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
 
     return (
         <div className="relative flex h-full overflow-hidden rounded-lg shadow-lg">
-            {CHAT_HISTORY && (
-                <Sidebar
-                    conversations={conversations}
-                    currentId={sessionId}
-                    disabled={isLoading || isOpening}
-                    problem={historyProblem}
-                    visibleOnPhone={showSidebar}
-                    onNew={startNewChat}
-                    onOpen={openChat}
-                    onDelete={deleteChat}
-                    onFold={() => {
-                        setShowSidebar(false);
-                        // On a phone the button only closes the list; 768px is Tailwind's "md", like in the sidebar
-                        if (window.matchMedia('(min-width: 768px)').matches) setSidebarFolded(true);
-                    }}
-                    onUnfold={() => setSidebarFolded(false)}
-                />
-            )}
+            <Sidebar
+                conversations={conversations}
+                currentId={sessionId}
+                disabled={isLoading || isOpening}
+                problem={historyProblem}
+                visibleOnPhone={showSidebar}
+                onNew={startNewChat}
+                onOpen={openChat}
+                onDelete={deleteChat}
+                onFold={() => {
+                    setShowSidebar(false);
+                    // On a phone the button only closes the list; 768px is Tailwind's "md", like in the sidebar
+                    if (window.matchMedia('(min-width: 768px)').matches) setSidebarFolded(true);
+                }}
+                onUnfold={() => setSidebarFolded(false)}
+            />
             <div className="flex flex-col flex-1 min-w-0 h-full bg-gray-50">
                 {/* Header */}
                 <div className="flex items-center gap-3 bg-gradient-to-r from-slate-700 to-slate-800 text-white p-4">
-                    {CHAT_HISTORY && signIn && !signIn.expired && (
+                    {signIn && !signIn.expired && (
                         <button
                             onClick={() => setShowSidebar(true)}
                             aria-label="Show your chats"
