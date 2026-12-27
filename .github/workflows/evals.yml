@@ -2,6 +2,8 @@
 # They cost money (~$0.14 a full run), so a PR runs them only when it can change the twin's answers:
 # the prompt, the data, the tools, the model setting, or the evals themselves. Anyone with write access
 # can also start them by hand (Actions tab → Evals → Run workflow).
+# "[skip evals]" in the PR's description skips them, for changes that can't change an answer. Never for a new
+# prompt, model or data.
 name: Evals
 
 on:
@@ -38,6 +40,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DESCRIPTION: ${{ github.event.pull_request.body }}
           HAS_KEY: ${{ secrets.EVALS_OPENROUTER_API_KEY != '' }} # zizmor: ignore[secrets-outside-env]
         run: |
           if [ "$HAS_KEY" != "true" ]; then
@@ -47,6 +50,11 @@ jobs:
           fi
           if [ "$EVENT" = "workflow_dispatch" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$DESCRIPTION" == *"[skip evals]"* ]]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Evals skipped on request: [skip evals] is in this PR's description." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           # Three dots: only what this PR changed since it branched off

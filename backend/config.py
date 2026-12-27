@@ -71,6 +71,13 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
     database_url_param: str = ""
 
+    # Traces of every answer in Langfuse (see tracing.py). Off without the two keys
+    langfuse_public_key: str = ""
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_base_url: str = "http://localhost:3000"
+    langfuse_environment: str = "local"
+    langfuse_release: str = ""  # the version of the code, e.g. a commit
+
     @property
     def uses_database(self) -> bool:
         """Are conversations saved in PostgreSQL?"""
@@ -87,6 +94,13 @@ class Settings(BaseSettings):
         # Lambda's own disk is read-only and lost with the container: fail at startup, not after the first answer
         if self.use_s3 and not self.uses_database:
             raise ValueError("USE_S3=true requires DATABASE_URL (or DATABASE_URL_PARAM): S3 doesn't hold conversations")
+        return self
+
+    @model_validator(mode="after")
+    def _langfuse_has_both_keys(self) -> "Settings":
+        secret_key = self.langfuse_secret_key and self.langfuse_secret_key.get_secret_value()
+        if bool(self.langfuse_public_key) != bool(secret_key):
+            raise ValueError("LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY must be set together")
         return self
 
     @model_validator(mode="after")

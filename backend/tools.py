@@ -22,6 +22,7 @@ from openai.types.shared_params import FunctionDefinition
 from config import get_settings
 from knowledge import is_pending, save_pending
 from ssm_secrets import get_secret
+from tracing import OFF, Step
 
 if TYPE_CHECKING:  # type stubs are a dev dependency: never imported at runtime (not on Lambda)
     from types_boto3_s3 import S3Client
@@ -273,7 +274,7 @@ tool_map: dict[str, Callable[..., ToolResult]] = {
 
 
 def handle_tool_calls(
-    tool_calls: list[ChatCompletionMessageToolCallUnion], session_id: str
+    tool_calls: list[ChatCompletionMessageToolCallUnion], session_id: str, trace: Step = OFF
 ) -> list[ChatCompletionToolMessageParam]:
     """Run the tools the model asked for and return their results as tool messages"""
     results: list[ChatCompletionToolMessageParam] = []
@@ -287,14 +288,17 @@ def handle_tool_calls(
         print(f"Tool called: {tool_name}")
         tool = tool_map.get(tool_name)
         result: ToolResult
-        try:
-            arguments = json.loads(tool_call.function.arguments or "{}")
-            result = (
-                tool(session_id=session_id, **arguments)
-                if tool
-                else {"status": "error", "message": f"Unknown tool: {tool_name}"}
-            )
-        except (TypeError, ValueError) as e:
-            result = {"status": "error", "message": f"Invalid arguments: {type(e).__name__}"}
+        with trace.step(tool_name, kind="tool", input=tool_call.function.arguments) as step:
+            try:
+                arguments = json.loads(tool_call.function.arguments or "{}")
+                step.update(input=arguments)
+                result = (
+                    tool(session_id=session_id, **arguments)
+                    if tool
+                    else {"status": "error", "message": f"Unknown tool: {tool_name}"}
+                )
+            except (TypeError, ValueError) as e:
+                result = {"status": "error", "message": f"Invalid arguments: {type(e).__name__}"}
+            step.update(output=result, level="DEFAULT" if result["status"] == "success" else "WARNING")
         results.append({"role": "tool", "content": json.dumps(result), "tool_call_id": tool_call.id})
     return results
