@@ -142,6 +142,7 @@ class ModelCall(Step):
             self._about["generation_id"] = chunk.id
             if provider := (chunk.model_extra or {}).get("provider"):  # OpenRouter: who ran the model
                 self._about["provider"] = provider
+            self._about["answered_by_model"] = chunk.model  # the exact version, whatever name we asked for
 
     def end(self) -> None:
         if self._observation is not None:

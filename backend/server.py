@@ -23,9 +23,9 @@ import status_messages
 import tracing
 from auth import CurrentUser, SignedInUser, Unknown, end_session, start_session
 from config import get_settings
-from context import prompt
+from context import PROMPT_HASH, language_note, prompt
 from database import ConversationSummary, NotYourConversationError, StoredMessage
-from knowledge import add_qa, pop_pending
+from knowledge import add_qa, list_qa, pop_pending
 from ssm_secrets import get_secret
 from tools import get_telegram_chat_id, handle_tool_calls, send_telegram, tools
 
@@ -179,6 +179,10 @@ def build_messages(conversation: list[StoredMessage], user_message: str) -> list
 
     # Add current user message
     messages.append({"role": "user", "content": user_message})
+
+    # What changes from message to message comes last, so the provider can reuse (cache) everything before it
+    questions = [msg["content"] for msg in conversation if msg["role"] == "user"]
+    messages.append({"role": "system", "content": language_note([*questions, user_message])})
     return messages
 
 
@@ -316,7 +320,13 @@ def stream_answer(
                 saved = load_conversation(session_id, user_id, step)
                 step.update(output=saved)
         conversation = without_stopped(saved, stopped_question)
-        trace.update(metadata={"earlier_messages": len(conversation)})
+        trace.update(
+            metadata={
+                "earlier_messages": len(conversation),
+                "system_prompt_hash": PROMPT_HASH,  # the full text is in every generate-answer step
+                "learned_answers": len(list_qa()),  # part of the prompt, but not of its hash
+            }
+        )
 
         for event in stream_llm(conversation, question, session_id, trace):
             if event.event == "token":

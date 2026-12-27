@@ -18,6 +18,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from pydantic import SecretStr, ValidationError
 
 import config
+import context
 import server
 import tracing
 from tests.test_database import DATABASE_IS_DOWN
@@ -105,13 +106,15 @@ def test_a_question_with_a_tool_is_one_complete_trace(client, llm, telegram, tra
     assert root["output"] == "I passed it on."
     assert root["metadata.result"] == "complete"
     assert root["metadata.signed_in"] is False
+    assert root["metadata.system_prompt_hash"] == context.PROMPT_HASH
+    assert root["metadata.learned_answers"] == 0
     assert all(step.parent_id == root.id for step in steps[:-1])
     assert {step.attributes["session.id"] for step in steps} == {session_id}
 
     asked, answered = steps[1], steps[3]
     assert asked["type"] == "generation"
     assert asked["input"]["messages"][0]["role"] == "system"
-    assert asked["input"]["messages"][-1] == {"role": "user", "content": "What is your favourite toy?"}
+    assert asked["input"]["messages"][-2] == {"role": "user", "content": "What is your favourite toy?"}
     assert [tool["function"]["name"] for tool in asked["input"]["tools"]] == [
         "record_user_details",
         "record_unknown_question",
@@ -125,6 +128,7 @@ def test_a_question_with_a_tool_is_one_complete_trace(client, llm, telegram, tra
     assert answered["output"]["content"] == "I passed it on."
     assert answered["metadata.finish_reason"] == "stop"
     assert answered["metadata.provider"] == "TestProvider"
+    assert answered["metadata.answered_by_model"] == "test-model"
     assert answered["completion_start_time"] is not None
     # Every token is counted once: cached and reasoning tokens are parts of the input and the output
     assert answered["usage_details"] == {
@@ -242,7 +246,7 @@ def test_questions_at_the_same_time_stay_apart(llm, traces):
         root = roots[step.trace_id]
         assert step.attributes["session.id"] == root.attributes["session.id"]
         if step.name == "generate-answer":
-            assert step["input"]["messages"][-1]["content"] == root["input"]
+            assert step["input"]["messages"][-2]["content"] == root["input"]
 
 
 def test_broken_tracing_never_reaches_the_visitor(client, llm, traces, monkeypatch, capsys):

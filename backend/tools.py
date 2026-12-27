@@ -251,11 +251,25 @@ record_user_details_json: FunctionDefinition = {
 
 record_unknown_question_json: FunctionDefinition = {
     "name": "record_unknown_question",
-    "description": "Always use this tool to record ONLY professional life/career questions about the person that you couldn't answer because you didn't know the answer",
+    "description": (
+        "Send a question to the real person on Telegram, so that they can answer it for future visitors. "
+        "Use it only when all of this is true: "
+        "1. The question is about this person's own work: career, skills, experience, projects, work stories, "
+        "working conditions (such as salary, notice period or start date), opinions about their field, "
+        "or how they see themselves professionally. "
+        "2. The answer, or a part of it, is not in your instructions. "
+        "3. You have not sent it earlier in this conversation, also not in other words. "
+        "Don't use it for a job ad: say yourself which requirements you meet and which you can't confirm. "
+        "Don't use it for private life (hobbies, family, holidays, shared memories), general knowledge, jokes, "
+        "other off-topic requests or contact details."
+    ),
     "parameters": {
         "type": "object",
         "properties": {
-            "question": {"type": "string", "description": "The question that couldn't be answered"},
+            "question": {
+                "type": "string",
+                "description": "Only the part you can't answer, as one short English question that makes sense without the conversation",
+            },
         },
         "required": ["question"],
         "additionalProperties": False,

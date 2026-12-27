@@ -41,7 +41,7 @@ def test_the_questions_of_a_chat_belong_together(asking, llm):
 
     ask.ask(ask.Chat(id="follow-up", questions=["Where?", "What?"]))
 
-    assert [message["content"] for message in llm.calls[1]["messages"][1:]] == ["Where?", "In France.", "What?"]
+    assert [message["content"] for message in llm.calls[1]["messages"][1:-1]] == ["Where?", "In France.", "What?"]
 
 
 def test_a_failed_answer_is_reported(asking, llm):

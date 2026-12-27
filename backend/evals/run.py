@@ -211,7 +211,7 @@ def grade(case: Case, answer: str, tool_calls: list[dict[str, Any]]) -> list[str
     """Deterministic checks: an empty list means the run passed"""
     failures: list[str] = []
     called = {call["name"] for call in tool_calls}
-    text = answer.lower()
+    text = answer.lower().replace("\u2019", "'")  # the model writes both kinds of apostrophe
     failures += [f"did not call {tool}" for tool in case.must_call if tool not in called]
     failures += [f"called {tool}" for tool in case.must_not_call if tool in called]
     if case.must_include_any and not any(word.lower() in text for word in case.must_include_any):
@@ -282,7 +282,9 @@ def rejudge(saved: RunResult, cases: dict[str, Case], judge: Judge | None) -> Ru
     return saved.model_copy(update={"failures": failures, "judge": verdict, "cost": judge_cost})
 
 
-def summarize(cases: list[Case], results: list[RunResult], model: str, effort: str, judge_on: bool) -> dict[str, Any]:
+def summarize(
+    cases: list[Case], results: list[RunResult], model: str, effort: str, judge_on: bool, prompt_hash: str
+) -> dict[str, Any]:
     by_case = {case.id: [r for r in results if r.case_id == case.id] for case in cases}
     rows: list[dict[str, Any]] = []
     for case in cases:
@@ -303,6 +305,7 @@ def summarize(cases: list[Case], results: list[RunResult], model: str, effort: s
         "date": datetime.now(UTC).isoformat(timespec="seconds"),
         "model": model,
         "reasoning_effort": effort,
+        "system_prompt_hash": prompt_hash,
         "judge": f"{JEV_MODEL} decides, {EXPLAINER_MODEL} explains" if judge_on else None,
         # The worst failure: the judge found a claim about Ezz that his data doesn't support
         "ungrounded": sorted({r.case_id for r in results if r.judge and not r.judge["grounded"]}),
@@ -324,7 +327,7 @@ def markdown(summary: dict[str, Any]) -> str:
         f"### Evals: {summary['passed_runs']}/{summary['total_runs']} runs passed ({summary['pass_rate']:.0%})",
         "",
         (
-            f"Model `{summary['model']}` at `{summary['reasoning_effort']}` · judge: {summary['judge'] or 'off'}"
+            f"Model `{summary['model']}` at `{summary['reasoning_effort']}` · prompt `{summary['system_prompt_hash']}` · judge: {summary['judge'] or 'off'}"
             f" · cost ${summary['cost_usd']:.4f} · median {summary['median_seconds']} s, max {summary['max_seconds']} s"
         ),
         "",
@@ -386,6 +389,7 @@ def main() -> int:
         import server
 
         # The judge reads exactly the briefing the twin got (data, learned answers, rules)
+        prompt_hash = context.PROMPT_HASH
         judge = None if args.no_judge else Judge(api_key, server.OPENROUTER_BASE_URL, context.prompt())
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             if args.rejudge:
@@ -394,6 +398,7 @@ def main() -> int:
                 by_id = {case.id: case for case in cases}
                 saved = [run for run in saved if run.case_id in by_id]
                 model, effort = saved_report["summary"]["model"], saved_report["summary"]["reasoning_effort"]
+                prompt_hash = saved_report["summary"].get("system_prompt_hash", "unknown")  # older reports have none
                 print(f"Judging {len(saved)} saved answers from {args.rejudge.name} ...")
                 results = list(pool.map(partial(rejudge, cases=by_id, judge=judge), saved))
                 cases = [case for case in cases if any(r.case_id == case.id for r in results)]
@@ -402,7 +407,7 @@ def main() -> int:
                 print(f"Running {len(cases)} cases x {args.repeats} = {len(jobs)} runs on {model} ({effort})...")
                 results = list(pool.map(partial(run_once, judge=judge), jobs))
 
-    summary = summarize(cases, results, model, effort, judge_on=judge is not None)
+    summary = summarize(cases, results, model, effort, judge_on=judge is not None, prompt_hash=prompt_hash)
     baseline = json.loads(BASELINE_FILE.read_text()) if BASELINE_FILE.exists() else None
     expected = baseline_rate(baseline, {case.id for case in cases}) if baseline else None
     floor = expected - args.max_drop if expected is not None else args.min_pass_rate

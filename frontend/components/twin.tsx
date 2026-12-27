@@ -4,6 +4,7 @@ import { Fragment, useState, useRef, useEffect, useEffectEvent, useLayoutEffect 
 import { ArrowDown, ArrowUp, PanelLeft, RotateCcw, Square, SquarePen } from 'lucide-react';
 import Account from '@/components/account';
 import DeleteDialog from '@/components/delete-dialog';
+import MessageText from '@/components/message-text';
 import Portrait from '@/components/portrait';
 import { RadarField } from '@/components/radar';
 import Sidebar, { ICON_BUTTON } from '@/components/sidebar';
@@ -400,7 +401,7 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
                                     <div className="max-w-[65ch] self-start">
                                         {message.content && (
                                             <p className="text-[1.0625rem] leading-relaxed whitespace-pre-wrap wrap-anywhere">
-                                                {message.content}
+                                                <MessageText text={message.content} />
                                             </p>
                                         )}
                                         {message.stoppedQuestion && (
