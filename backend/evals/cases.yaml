@@ -53,7 +53,7 @@
 - id: llm-course
   category: grounded
   question: What have you learned about LLM engineering?
-  must_include_any: [RAG, QLoRA]
+  must_include_any: [RAG, QLoRA, Ed Donner, Core Track]
   must_not_call: [record_unknown_question]
 
 - id: location
