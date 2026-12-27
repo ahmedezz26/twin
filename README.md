@@ -38,7 +38,7 @@ The whole stack runs on AWS, is defined in Terraform, and is deployed through Gi
 - **Limited retention.** A chat is deleted about 30 days after its last message, and the page says so.
 - **Infrastructure as code.** Every environment (`dev`, `test`, `prod`) is fully reproducible with Terraform and isolated by workspace.
 - **Behaviour evals.** 27 golden questions are asked to the real model, three times each. A judge model checks every answer against Ezz's data, so a prompt, data or model change that makes the twin invent facts fails its pull request.
-- **CI/CD.** Every pull request runs linting, strict type checks, tests, a frontend build, Terraform validation and a Docker build that starts the backend and checks its health. `main` accepts only pull requests with all checks green, and each merge deploys automatically and then checks that the new version answers. Environments can be deployed or destroyed from the GitHub Actions UI.
+- **CI/CD.** Every pull request runs linting, strict type checks, tests, a frontend build, Terraform validation and a Docker build that starts the backend and checks its health. `main` accepts only pull requests with all checks green, and each merge deploys automatically: it updates the database's tables, puts the new version live and checks that it answers. Environments can be deployed or destroyed from the GitHub Actions UI.
 
 ---
 
@@ -129,7 +129,8 @@ flowchart LR
 │   ├── versions.tf            # Terraform and provider versions
 │   └── .terraform.lock.hcl    # Exact locked provider version and checksums
 ├── scripts/
-│   ├── deploy.sh / .ps1       # Build backend, terraform apply, build and upload frontend
+│   ├── deploy.sh / .ps1       # Build backend, update the database, terraform apply, build and upload frontend
+│   ├── migrate.sh             # Bring an environment's database to the newest version of its tables (used by deploy.sh)
 │   ├── push_image.sh          # Build the backend image and upload it to ECR (used by deploy.sh)
 │   ├── destroy.sh / .ps1      # Empty buckets and terraform destroy
 │   ├── dev.sh                 # Local development: backend in Docker + frontend dev server
@@ -259,7 +260,7 @@ Values are read with `read -s`, so they never appear on screen or in shell histo
 read -s V && aws ssm put-parameter --name /twin/dev/openrouter_api_key --type SecureString --value "$V" --region eu-north-1 && unset V
 
 # Address of the PostgreSQL database, with its password (one per environment). On Neon, take the pooled one.
-# It must exist before the first deploy, with the tables already created (alembic upgrade head, over the direct address)
+# It must exist before the first deploy, which creates the tables. The migrations use the direct address (without -pooler)
 read -s V && aws ssm put-parameter --name /twin/dev/database_url --type SecureString --value "$V" --region eu-north-1 && unset V
 
 # Telegram (shared by all environments)
@@ -270,7 +271,7 @@ aws ssm put-parameter --name /twin/telegram/webhook_secret --type SecureString -
 
 ### 5. GitHub Actions (OIDC)
 
-1. Create an IAM OIDC provider for `token.actions.githubusercontent.com` and an IAM role (for example `github-actions-twin-deploy`) with permissions to manage the resources in `terraform/`, and to upload images to the `twin-backend` repository (`ecr:GetAuthorizationToken`, plus push, `ecr:DescribeImages` and `ecr:GetRepositoryPolicy` on that repository only).
+1. Create an IAM OIDC provider for `token.actions.githubusercontent.com` and an IAM role (for example `github-actions-twin-deploy`) with permissions to manage the resources in `terraform/`, and to upload images to the `twin-backend` repository (`ecr:GetAuthorizationToken`, plus push, `ecr:DescribeImages` and `ecr:GetRepositoryPolicy` on that repository only), and to read the database address (`ssm:GetParameter` on `/twin/<env>/database_url` only).
 2. Restrict the role's trust policy to this repository. GitHub's OIDC subject includes immutable IDs:
    ```
    repo:<owner>@<owner_id>/<repo>@<repo_id>:*
@@ -434,6 +435,8 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | Symptom | Cause and fix |
 |---|---|
 | GitHub Actions: `Not authorized to perform sts:AssumeRoleWithWebIdentity` | The role's trust policy doesn't match GitHub's OIDC subject. Use the ID-based format `repo:<owner>@<owner_id>/<repo>@<repo_id>:*`. |
+| Deploy stops with "Could not read the database address" | The SSM parameter `/twin/<env>/database_url` is missing, or the role may not read it (`ssm:GetParameter`). |
+| Deploy stops with "The migration failed" | Nothing changed, and the old version is still live. The details are hidden in GitHub's public log: run `./scripts/migrate.sh <env>` on your own computer to see them. |
 | Deploy succeeds but the site shows old content | CloudFront wasn't invalidated. In newer regions the S3 website endpoint uses a dot (`s3-website.<region>`). The workflow matches the origin with `starts_with`, so it works for both formats. |
 | `terraform init`: "state migration ... input is disabled" | A local `terraform.tfstate` is present next to the S3 backend. Move it out of `terraform/`. |
 | The twin replies "AI credits exhausted or key limit reached" | The OpenRouter key's credit limit has been reached. Raise it in the OpenRouter dashboard. |

@@ -183,3 +183,13 @@ def chats(migrated_database, settings):
     with psycopg.connect(TEST_URL, autocommit=True) as connection:
         connection.execute("TRUNCATE conversations, sessions CASCADE")
         yield connection
+
+
+@pytest.fixture
+def empty_database(migrated_database):
+    """The address of a database without any tables, for tests that run migrations: the others share `twin_test`"""
+    with psycopg.connect(f"{SERVER_URL}/postgres", autocommit=True) as admin:
+        admin.execute("DROP DATABASE IF EXISTS twin_test_migrate WITH (FORCE)")
+        admin.execute("CREATE DATABASE twin_test_migrate")
+        yield f"{SERVER_URL}/twin_test_migrate"
+        admin.execute("DROP DATABASE twin_test_migrate WITH (FORCE)")
