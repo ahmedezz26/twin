@@ -34,6 +34,8 @@ The whole stack runs on AWS, is defined in Terraform, and is deployed through Gi
 - **Learning loop.** When Ezz replies to that Telegram message, the answer is saved to a persistent knowledge store and used in all future conversations, with no redeploy.
 - **Lead capture.** Visitors who want to get in touch can leave an email address. It's checked for a valid format and a domain that receives email, then forwarded to Ezz on Telegram.
 - **Conversation memory.** Each chat session's history is stored in PostgreSQL, so the twin keeps context across messages.
+- **Sign in with Google (optional).** Signed-in visitors get a sidebar with their past chats, which they can reopen, continue and delete. Everyone else can chat without an account.
+- **Limited retention.** A chat is deleted about 30 days after its last message, and the page says so.
 - **Infrastructure as code.** Every environment (`dev`, `test`, `prod`) is fully reproducible with Terraform and isolated by workspace.
 - **Behaviour evals.** 27 golden questions are asked to the real model, three times each. A judge model checks every answer against Ezz's data, so a prompt, data or model change that makes the twin invent facts fails its pull request.
 - **CI/CD.** Every pull request runs linting, strict type checks, tests, a frontend build, Terraform validation and a Docker build that starts the backend and checks its health. `main` accepts only pull requests with all checks green, and each merge deploys automatically and then checks that the new version answers. Environments can be deployed or destroyed from the GitHub Actions UI.
@@ -300,7 +302,7 @@ TELEGRAM_CHAT_ID=...
 TELEGRAM_WEBHOOK_SECRET=any-random-value-for-local-testing
 ```
 
-Locally, conversations are stored in a PostgreSQL container (AWS uses PostgreSQL on Neon), notification counters in `memory/` and learned Q&A in `knowledge/`. Both folders are git-ignored. After signing in with Google (top right), a sidebar shows that user's past chats; chatting works without signing in, just without the sidebar. The live site has neither yet. The Google client ID is public and works only on the addresses registered for it; to use your own, create a web client in Google Cloud and change it in `compose.yaml` and `frontend/components/google-button.tsx`.
+Locally, conversations are stored in a PostgreSQL container (AWS uses PostgreSQL on Neon), notification counters in `memory/` and learned Q&A in `knowledge/`. Both folders are git-ignored. After signing in with Google (top right), a sidebar shows that user's past chats; chatting works without signing in, just without the sidebar. The Google client ID is public and works only on the addresses registered for it; to use your own, create a web client in Google Cloud and change it in `compose.yaml` and `frontend/components/google-button.tsx`.
 
 **Quick start (Docker)**
 
