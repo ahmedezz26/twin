@@ -40,16 +40,6 @@ interface Message {
     stoppedQuestion?: string; // the visitor pressed Stop: the question this incomplete answer belongs to
 }
 
-/** Must stay true: the 30 days are CHAT_LIFETIME in backend/database.py */
-function PrivacyNote() {
-    return (
-        <p className="mx-auto w-full max-w-3xl px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 text-center text-xs text-balance text-ink-soft">
-            Chats are saved and deleted about 30 days after the last message. Questions I can&apos;t answer are sent to
-            the real Ezz.
-        </p>
-    );
-}
-
 /** Only the time for today's messages, with the date for older ones */
 function formatTime(timestamp: Date): string {
     const isToday = timestamp.toDateString() === new Date().toDateString();
@@ -370,11 +360,12 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
                     <>
                         <div className="hidden flex-1 md:block reopening:hidden" />
                         <section className="flex flex-1 flex-col items-center justify-center px-5 pb-8 text-center md:flex-none md:pb-10 reopening:invisible md:reopening:flex-1">
-                            <div className="relative">
+                            {/* No room for it above a phone's open keyboard */}
+                            <div className="relative [@media(max-height:30rem)]:hidden">
                                 <RadarField />
                                 <Portrait className="size-36 [@media(max-height:44rem)]:size-24" />
                             </div>
-                            <h1 className="mt-9 text-[min(2.25rem,7.6vw)] leading-[1.12] font-semibold tracking-[-0.025em] text-balance md:text-5xl md:leading-[1.08]">
+                            <h1 className="mt-9 text-[min(2.25rem,7.6vw)] [@media(max-height:30rem)]:mt-0 leading-[1.12] font-semibold tracking-[-0.025em] text-balance md:text-5xl md:leading-[1.08]">
                                 Hello! I&apos;m <span className="whitespace-nowrap">Ahmed Ezz&apos;s digital twin.</span>
                             </h1>
                             <p className="mt-4 text-lg text-ink-soft text-balance md:text-xl">
@@ -435,7 +426,11 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
                     </div>
                 )}
 
-                <div className={`morph-composer sticky z-10 px-3 md:px-5 ${isGreeting ? 'bottom-3' : 'bottom-0 bg-ground pt-px'}`}>
+                <div
+                    className={`morph-composer z-10 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-px md:px-5 ${
+                        isGreeting ? '' : 'sticky bottom-0 bg-ground'
+                    }`}
+                >
                     {/* The text fades out before it reaches the question field */}
                     {hasMessages && (
                         <div className="pointer-events-none absolute inset-x-0 bottom-full h-8 bg-linear-to-t from-ground" />
@@ -480,11 +475,10 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
                             </button>
                         )}
                     </div>
-                    {!isGreeting && <PrivacyNote />}
                 </div>
 
                 {isGreeting && (
-                    <div className="mx-auto w-full max-w-3xl px-3 pb-2 pt-4 md:flex-[1.3] md:pt-6 reopening:hidden">
+                    <div className="mx-auto w-full max-w-3xl px-3 pb-2 pt-1 md:flex-[1.3] md:pt-3 reopening:hidden">
                         <ul className="flex flex-wrap justify-center gap-2">
                             {SUGGESTIONS.map((question) => (
                                 <li key={question}>
@@ -499,7 +493,13 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
                         </ul>
                     </div>
                 )}
-                {isGreeting && <PrivacyNote />}
+                {isGreeting && (
+                    // Said once, before the first question, and not under every chat, where a phone needs the space.
+                    // Must stay true: the 30 days are CHAT_LIFETIME in backend/database.py
+                    <p className="px-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 text-center text-xs text-balance text-ink-soft reopening:hidden">
+                        Chats are kept for about 30 days and Ezz may read them.
+                    </p>
+                )}
             </div>
             {toDelete && (
                 <DeleteDialog
