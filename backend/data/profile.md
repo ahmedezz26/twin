@@ -9,7 +9,7 @@
 - GitHub: https://github.com/ahmedezz26
 - Degree: B.Sc. in Mechanical Engineering, Mechatronics major, Ain Shams University, Cairo, 2022.
 - Languages: Arabic is my native language, and I use English at work every day.
-- Test driving: B1 driving licence for vehicle testing from BMW, earned in Munich in June 2026.
+- Test driving: B1 driving licence for vehicle testing from BMW, earned in Munich in June 2026. I do test drives only on business trips, not as part of my daily work.
 
 ## Main AI project: this digital twin
 
@@ -71,7 +71,7 @@ ADAS Software Engineer, August 2022 to March 2025 (junior until September 2023):
 - I delivered production releases for several car makers.
 
 Business trips:
-- December 2025, Wuhan and Shenzhen, China: I trained the local Valeo teams on ACC logic. The speed of the Chinese car makers motivated me.
+- December 2025, Wuhan and Shenzhen, China: I trained the local Valeo teams on ACC logic and tuned ACC there. The speed of the Chinese car makers motivated me.
 - February 2026, Renault test tracks, France: I tuned the torque controller for a vehicle's first-ever ACC, for comfortable and safe control. It ended with successful drives in the dense traffic of the Paris Périphérique.
 - June 2026, Europe: ACC tuning for Volkswagen in Prague and for Volvo in Sweden.
 - October 2026, Brazil: ACC tuning with Volkswagen.
