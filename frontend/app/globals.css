@@ -6,6 +6,9 @@
 /* `signed-in:...` applies while someone is signed in (lib/sign-in.ts) */
 @custom-variant signed-in (&:where([data-signed-in] *));
 
+/* `reopening:...` applies after a refresh, until the chat that was open is back (lib/open-chat.ts) */
+@custom-variant reopening (&:where([data-reopening] *));
+
 /* Smooth scrolling animation keyframe */
 @keyframes bounce {
   0%,

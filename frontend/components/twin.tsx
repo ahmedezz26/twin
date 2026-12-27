@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { useState, useRef, useEffect, useEffectEvent, useLayoutEffect } from 'react';
 import { Menu, RotateCcw, Send, Square, Bot, User } from 'lucide-react';
 import Sidebar from '@/components/sidebar';
 import StatusLine from '@/components/status-line';
@@ -12,12 +12,15 @@ import {
     openConversation,
     type ConversationSummary,
 } from '@/lib/conversations';
+import { finishReopening, lastOpenChat, rememberOpenChat } from '@/lib/open-chat';
 import { applySavedFold, setSidebarFolded } from '@/lib/sidebar-folded';
 import { applySignIn, currentSignIn, SignInExpiredError, type SignIn } from '@/lib/sign-in';
 import { useSignIn } from '@/lib/use-sign-in';
 
 // How fast an answer is shown. Lower is slower; the model itself writes about 1000 characters per second
 const CHARACTERS_PER_SECOND = 250;
+
+const LIST_PROBLEM = "I couldn't load your chats.";
 
 interface Message {
     id: string;
@@ -64,6 +67,7 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
     const [statusTexts, setStatusTexts] = useState<string[] | null>(null);
     const abortRef = useRef<AbortController | null>(null);
     const visitorChatRef = useRef<string | null>(null); // a chat without an owner, kept when its visitor signs in
+    const isReopenedRef = useRef(false); // the chat from before a refresh is looked up only once
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
 
@@ -97,23 +101,30 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
             .then(listConversations)
             .then((list) => {
                 setConversations(list);
-                setHistoryProblem('');
+                // Only its own problem: the one about a chat that can't be opened must stay readable
+                setHistoryProblem((problem) => (problem === LIST_PROBLEM ? '' : problem));
             })
-            .catch((error) => showHistoryProblem(error, "I couldn't load your chats."));
+            .catch((error) => showHistoryProblem(error, LIST_PROBLEM));
     };
     useEffect(refreshConversations, [signIn?.token]);
 
     const startNewChat = () => {
         setMessages([]);
         setSessionId(crypto.randomUUID());
+        setHistoryProblem('');
         setShowSidebar(false);
         inputRef.current?.focus();
     };
 
-    const openChat = async (id: string) => {
+    const openChat = async (id: string, afterRefresh = false) => {
         setIsOpening(true);
         try {
             const saved = await openConversation(id);
+            if (!saved) {
+                // After a refresh this is normal: deleted in another tab, or the first answer was never finished
+                if (afterRefresh) return rememberOpenChat(null);
+                throw new Error('This chat no longer exists');
+            }
             setMessages(
                 saved.map((message) => ({
                     id: crypto.randomUUID(),
@@ -129,13 +140,30 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
             showHistoryProblem(error, "I couldn't open that chat.");
         } finally {
             setIsOpening(false);
+            finishReopening();
         }
     };
+
+    const hasMessages = messages.length > 0;
+    const reopenChat = useEffectEvent((id: string) => void openChat(id, true));
+    useEffect(() => {
+        if (signIn === undefined) return; // not known yet
+        if (!isReopenedRef.current) {
+            isReopenedRef.current = true;
+            const id = signIn && !signIn.expired ? lastOpenChat() : null;
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- the extra render shows "Opening your chat..."
+            if (id) return reopenChat(id);
+            finishReopening();
+        }
+        // An empty chat has nothing to come back to, and a visitor's chat can't be opened again
+        rememberOpenChat(signIn && hasMessages ? sessionId : null);
+    }, [signIn, sessionId, hasMessages]);
 
     const deleteChat = async (conversation: ConversationSummary) => {
         if (!window.confirm(`Delete "${conversation.title || 'Untitled chat'}"? This can't be undone.`)) return;
         try {
             await deleteConversation(conversation.id);
+            setHistoryProblem('');
             if (conversation.id === sessionId) startNewChat();
             refreshConversations();
         } catch (error) {
@@ -168,6 +196,7 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
     const answerQuestion = async (question: string) => {
         setIsLoading(true);
         setStatusTexts([]);
+        setHistoryProblem('');
 
         if (!currentSignIn()) visitorChatRef.current = sessionId;
         const abort = new AbortController();
@@ -282,8 +311,13 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
 
                 {/* Messages */}
                 <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                    {messages.length === 0 && (
-                        <div className="text-center text-gray-500 mt-8">
+                    {!hasMessages && isOpening && (
+                        <p role="status" className="text-center text-gray-500 mt-8">
+                            Opening your chat...
+                        </p>
+                    )}
+                    {!hasMessages && !isOpening && (
+                        <div className="text-center text-gray-500 mt-8 reopening:invisible">
                             {hasAvatar ? (
                                 <img 
                                     src="/avatar.png" 
@@ -293,8 +327,8 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
                             ) : (
                                 <Bot className="w-12 h-12 mx-auto mb-3 text-gray-400" />
                             )}
-                            <p>Hello! I&apos;m your Digital Twin.</p>
-                            <p className="text-sm mt-2">Ask me anything about AI deployment!</p>
+                            <p>Hello! I&apos;m Ahmed Ezz&apos;s digital twin.</p>
+                            <p className="text-sm mt-2">Ask me anything about my work and experience.</p>
                         </div>
                     )}
 
