@@ -65,6 +65,13 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      # The deployment script updates the database's tables with Alembic (scripts/migrate.sh)
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.19" # Same uv as in CI and on the laptop
+          enable-cache: false # This job may change AWS: take nothing from a cache that other jobs can fill
+
       # The same script you run locally; it finds the account ID itself with `aws sts get-caller-identity`
       - name: Run Deployment Script
         run: ./scripts/deploy.sh "$ENVIRONMENT"

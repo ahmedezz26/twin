@@ -40,6 +40,7 @@ def test_uv_version_is_the_same_everywhere():
         "backend/Dockerfile": versions_in("backend/Dockerfile", r"astral-sh/uv:([\d.]+)@"),
         ".github/workflows/ci.yml": versions_in(".github/workflows/ci.yml", workflow_uv),
         ".github/workflows/evals.yml": versions_in(".github/workflows/evals.yml", workflow_uv),
+        ".github/workflows/deploy.yml": versions_in(".github/workflows/deploy.yml", workflow_uv),
     }
 
     assert len({version for versions in found.values() for version in versions}) == 1, found

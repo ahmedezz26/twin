@@ -11,7 +11,11 @@ cd "$(dirname "$0")/.."        # project root
 echo "🐳 Building and uploading the Docker image..."
 IMAGE_URI=$(./scripts/push_image.sh "$PROJECT_NAME")
 
-# 2. Terraform workspace & apply
+# 2. Update the database's tables, before the code that needs them goes live
+echo "🗄️ Updating the database..."
+./scripts/migrate.sh "$ENVIRONMENT" "$PROJECT_NAME"
+
+# 3. Terraform workspace & apply
 cd terraform
 AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 AWS_REGION=${DEFAULT_AWS_REGION:-eu-north-1}
@@ -42,7 +46,7 @@ API_URL=$(terraform output -raw api_url)
 FRONTEND_BUCKET=$(terraform output -raw s3_frontend_bucket)
 CUSTOM_URL=$(terraform output -raw custom_domain_url 2>/dev/null || true)
 
-# 3. Build + deploy frontend
+# 4. Build + deploy frontend
 cd ../frontend
 
 # Create production environment file with API URL
@@ -54,7 +58,7 @@ npm run build
 aws s3 sync ./out "s3://$FRONTEND_BUCKET/" --delete
 cd ..
 
-# 4. Final messages
+# 5. Final messages
 echo -e "\n✅ Deployment complete!"
 echo "🌐 CloudFront URL : $(terraform -chdir=terraform output -raw cloudfront_url)"
 if [ -n "$CUSTOM_URL" ]; then

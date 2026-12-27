@@ -22,7 +22,17 @@ $digest = aws ecr describe-images --region $awsRegion --repository-name $reposit
 if ($digest -notlike "sha256:*") { throw "ECR gave no digest for ${repository}:$tag" }
 $ImageUri = "$registry/$repository@$digest"
 
-# 2. Terraform workspace & apply
+# 2. Update the database's tables, before the code that needs them goes live: the same steps as scripts/migrate.sh, which explains them
+Write-Host "Updating the database..." -ForegroundColor Yellow
+$address = aws ssm get-parameter --name "/$ProjectName/$Environment/database_url" --with-decryption --region $awsRegion --query Parameter.Value --output text
+if (-not $address) { throw "Could not read the database address from SSM: /$ProjectName/$Environment/database_url" }
+$env:DATABASE_URL = $address.Replace("-pooler.", ".")
+uv run --directory backend --locked alembic upgrade head
+$migrated = $LASTEXITCODE -eq 0
+Remove-Item Env:DATABASE_URL
+if (-not $migrated) { throw "The migration failed" }
+
+# 3. Terraform workspace & apply
 Set-Location terraform
 terraform init -input=false -reconfigure `
   -backend-config="bucket=twin-terraform-state-$awsAccountId" `
@@ -47,7 +57,7 @@ $ApiUrl        = terraform output -raw api_url
 $FrontendBucket = terraform output -raw s3_frontend_bucket
 try { $CustomUrl = terraform output -raw custom_domain_url } catch { $CustomUrl = "" }
 
-# 3. Build + deploy frontend
+# 4. Build + deploy frontend
 Set-Location ..\frontend
 
 # Create production environment file with API URL
@@ -59,7 +69,7 @@ npm run build
 aws s3 sync .\out "s3://$FrontendBucket/" --delete
 Set-Location ..
 
-# 4. Final summary
+# 5. Final summary
 $CfUrl = terraform -chdir=terraform output -raw cloudfront_url
 Write-Host "Deployment complete!" -ForegroundColor Green
 Write-Host "CloudFront URL : $CfUrl" -ForegroundColor Cyan
