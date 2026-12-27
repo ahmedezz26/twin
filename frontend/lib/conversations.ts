@@ -25,9 +25,13 @@ export async function listConversations(): Promise<ConversationSummary[]> {
     return (await request('/conversations')).json();
 }
 
-/** Its messages, oldest first */
-export async function openConversation(id: string): Promise<SavedMessage[]> {
-    return (await (await request(`/conversations/${id}`)).json()).messages;
+/** Its messages, oldest first. Null: it doesn't exist (anymore), or it isn't theirs. */
+export async function openConversation(id: string): Promise<SavedMessage[] | null> {
+    const path = `/conversations/${id}`;
+    const response = await apiFetch(`${API_URL}${path}`);
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`GET ${path} failed: ${response.status}`);
+    return (await response.json()).messages;
 }
 
 /** Puts a chat that was started before signing in into the user's account. False: nothing of it is saved yet. */
