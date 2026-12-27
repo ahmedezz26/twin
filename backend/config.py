@@ -49,7 +49,7 @@ class Settings(BaseSettings):
     auth_audience: str = ""
     auth_jwks_url: str = ""
 
-    # Conversations without a database, and always the notification counters: local files, or S3 on Lambda
+    # The notification counters: local files, or S3 on Lambda. Without a database, memory_dir also holds the conversations
     use_s3: bool = False
     s3_bucket: str = ""
     memory_dir: Path = REPO_DIR / "memory"
@@ -80,6 +80,13 @@ class Settings(BaseSettings):
     def _s3_needs_a_bucket(self) -> "Settings":
         if self.use_s3 and not self.s3_bucket:
             raise ValueError("USE_S3=true requires S3_BUCKET to be set")
+        return self
+
+    @model_validator(mode="after")
+    def _aws_needs_a_database(self) -> "Settings":
+        # Lambda's own disk is read-only and lost with the container: fail at startup, not after the first answer
+        if self.use_s3 and not self.uses_database:
+            raise ValueError("USE_S3=true requires DATABASE_URL (or DATABASE_URL_PARAM): S3 doesn't hold conversations")
         return self
 
     @model_validator(mode="after")

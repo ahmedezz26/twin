@@ -28,6 +28,7 @@ def test_defaults_match_production():
 def test_use_s3_accepts_real_booleans(value, monkeypatch):
     monkeypatch.setenv("USE_S3", value)
     monkeypatch.setenv("S3_BUCKET", "bucket")
+    monkeypatch.setenv("DATABASE_URL_PARAM", "/twin/dev/database_url")
 
     assert make().use_s3 is True
 
@@ -41,7 +42,12 @@ def test_use_s3_rejects_nonsense(monkeypatch):
 
 def test_s3_without_a_bucket_is_rejected():
     with pytest.raises(ValidationError, match="S3_BUCKET"):
-        make(use_s3=True)
+        make(use_s3=True, database_url_param="/twin/dev/database_url")
+
+
+def test_aws_without_a_database_is_rejected():
+    with pytest.raises(ValidationError, match="DATABASE_URL"):
+        make(use_s3=True, s3_bucket="bucket")
 
 
 def test_unknown_reasoning_effort_is_rejected():

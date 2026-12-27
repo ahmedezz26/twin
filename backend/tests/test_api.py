@@ -196,25 +196,7 @@ def test_webhook_ignores_other_chats(client, webhook_configured, telegram):
     assert telegram == []
 
 
-# --- Production paths: S3 conversation memory and OpenRouter key -------------------
-
-
-def test_conversation_is_saved_to_and_loaded_from_s3(client, llm, settings):
-    import boto3
-    from moto import mock_aws
-
-    with mock_aws():
-        s3 = boto3.client("s3", region_name="eu-north-1")
-        s3.create_bucket(Bucket="twin-memory-test", CreateBucketConfiguration={"LocationConstraint": "eu-north-1"})
-        settings.s3_bucket = "twin-memory-test"
-        settings.use_s3 = True
-        llm.answers = [text_answer("I work at Valeo."), text_answer("On ACC.")]
-
-        first = client.post("/chat", json={"message": "Where do you work?"}).json()
-        client.post("/chat", json={"message": "On what?", "session_id": first["session_id"]})
-
-        saved = json.loads(s3.get_object(Bucket="twin-memory-test", Key=f"{first['session_id']}.json")["Body"].read())
-        assert [m["content"] for m in saved] == ["Where do you work?", "I work at Valeo.", "On what?", "On ACC."]
+# --- OpenRouter key ----------------------------------------------------------------
 
 
 def test_missing_openrouter_key_gives_500(client):

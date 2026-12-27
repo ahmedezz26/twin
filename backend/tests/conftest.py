@@ -86,7 +86,6 @@ def settings(monkeypatch, tmp_path):
     monkeypatch.setattr(knowledge, "_qa_cache_time", 0.0)
     monkeypatch.setattr(knowledge, "_s3_client", None)
     monkeypatch.setattr(tools, "_s3_client", None)
-    monkeypatch.setattr(server, "_s3_client", None)
     monkeypatch.setattr(server, "_llm_client", None)
 
     # Block real network connections and DNS lookups

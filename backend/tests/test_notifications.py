@@ -226,6 +226,7 @@ def test_notification_limit_is_stored_in_s3_in_production(telegram, settings):
         s3 = boto3.client("s3", region_name="eu-north-1")
         s3.create_bucket(Bucket="twin-memory-test", CreateBucketConfiguration={"LocationConstraint": "eu-north-1"})
         settings.s3_bucket = "twin-memory-test"
+        settings.database_url_param = "/twin/test/database_url"  # required with S3; never read here
         settings.use_s3 = True
 
         for i in range(tools.MAX_NOTIFICATIONS_PER_SESSION):
