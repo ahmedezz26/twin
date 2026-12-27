@@ -14,7 +14,7 @@ output "s3_frontend_bucket" {
 }
 
 output "s3_memory_bucket" {
-  description = "Name of the S3 bucket for memory storage"
+  description = "Name of the S3 bucket for the notification counters"
   value       = aws_s3_bucket.memory.id
 }
 

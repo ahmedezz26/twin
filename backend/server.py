@@ -1,17 +1,15 @@
 import hmac
 import json
-import os
 import traceback
 import uuid
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Literal, cast
+from pathlib import Path
+from typing import Literal, cast
 from uuid import UUID
 
-import boto3
 import psycopg
-from botocore.exceptions import ClientError
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.sse import EventSourceResponse, ServerSentEvent
@@ -29,9 +27,6 @@ from database import ConversationSummary, NotYourConversationError, StoredMessag
 from knowledge import add_qa, pop_pending
 from ssm_secrets import get_secret
 from tools import get_telegram_chat_id, handle_tool_calls, send_telegram, tools
-
-if TYPE_CHECKING:  # type stubs are a dev dependency: never imported at runtime (not on Lambda)
-    from types_boto3_s3 import S3Client
 
 app = FastAPI()
 
@@ -54,21 +49,11 @@ MAX_MESSAGE_LENGTH = 8000
 # Created on first use and reused while the Lambda container stays warm
 _llm_client: OpenAI | None = None
 
-# Created on first use (only on Lambda, where conversations are stored in S3)
-_s3_client: "S3Client | None" = None
-
-
-def _s3() -> "S3Client":
-    global _s3_client
-    if _s3_client is None:
-        _s3_client = boto3.client("s3")
-    return _s3_client
-
 
 # Request/Response models
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=MAX_MESSAGE_LENGTH)
-    # Only ever a UUID, chosen by the page or else by the server: anything else (e.g. "../x") never reaches a file path or S3 key
+    # Only ever a UUID, chosen by the page or else by the server: anything else (e.g. "../x") never reaches a file path
     session_id: UUID | None = None
 
 
@@ -96,18 +81,17 @@ def conversation_not_found() -> HTTPException:
     return HTTPException(status_code=404, detail="Conversation not found")
 
 
-# Memory management functions
-def get_memory_path(session_id: str) -> str:
-    return f"{session_id}.json"
+# Conversations live in PostgreSQL. Without a database (local development only) each one is a file in memory/
+def _conversation_file(session_id: str) -> Path:
+    return get_settings().memory_dir / f"{session_id}.json"
 
 
 def load_conversation(session_id: str, user_id: str | None = None) -> list[StoredMessage]:
-    """Load conversation history from storage.
+    """What was said before in this conversation.
 
-    When the database is down, the twin still answers, but without knowing what was said before.
+    When the database is down this is empty: the twin still answers, but without knowing it.
     """
-    settings = get_settings()
-    if settings.uses_database:
+    if get_settings().uses_database:
         try:
             return database.load_conversation(session_id, user_id)
         except NotYourConversationError as e:
@@ -115,39 +99,8 @@ def load_conversation(session_id: str, user_id: str | None = None) -> list[Store
         except psycopg.OperationalError as e:
             database.report_problem("Conversation not loaded", e)
             return []
-    if settings.use_s3:
-        try:
-            response = _s3().get_object(Bucket=settings.s3_bucket, Key=get_memory_path(session_id))
-            return cast(list[StoredMessage], json.loads(response["Body"].read().decode("utf-8")))
-        except ClientError as e:
-            if e.response["Error"]["Code"] == "NoSuchKey":
-                return []
-            raise
-    else:
-        # Local file storage
-        file_path = os.path.join(settings.memory_dir, get_memory_path(session_id))
-        if os.path.exists(file_path):
-            with open(file_path, "r") as f:
-                return cast(list[StoredMessage], json.load(f))
-        return []
-
-
-def save_conversation(session_id: str, messages: list[StoredMessage]) -> None:
-    """Save conversation history to a file or S3 (with a database, save_exchange adds rows instead)"""
-    settings = get_settings()
-    if settings.use_s3:
-        _s3().put_object(
-            Bucket=settings.s3_bucket,
-            Key=get_memory_path(session_id),
-            Body=json.dumps(messages, indent=2),
-            ContentType="application/json",
-        )
-    else:
-        # Local file storage
-        os.makedirs(settings.memory_dir, exist_ok=True)
-        file_path = os.path.join(settings.memory_dir, get_memory_path(session_id))
-        with open(file_path, "w") as f:
-            json.dump(messages, f, indent=2)
+    file = _conversation_file(session_id)
+    return cast(list[StoredMessage], json.loads(file.read_text())) if file.exists() else []
 
 
 def get_llm_client() -> OpenAI:
@@ -265,7 +218,9 @@ def save_exchange(
     # A file holds the whole conversation, already without the stopped exchange, and is written again each time
     conversation.append({"role": "user", "content": question, "timestamp": datetime.now(UTC).isoformat()})
     conversation.append({"role": "assistant", "content": answer, "timestamp": datetime.now(UTC).isoformat()})
-    save_conversation(session_id, conversation)
+    file = _conversation_file(session_id)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps(conversation, indent=2))
 
 
 def stream_llm(conversation: list[StoredMessage], user_message: str, session_id: str) -> Iterator[ServerSentEvent]:
@@ -362,7 +317,7 @@ async def root() -> dict[str, object]:
     return {
         "message": "AI Digital Twin API (Powered by OpenRouter)",
         "memory_enabled": True,
-        "storage": "PostgreSQL" if settings.uses_database else "S3" if settings.use_s3 else "local",
+        "storage": "PostgreSQL" if settings.uses_database else "local",
         "ai_model": settings.openrouter_model,
     }
 

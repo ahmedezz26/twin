@@ -66,7 +66,7 @@ flowchart LR
 | Lambda (Docker image) | FastAPI backend: prompt building, LLM calls, tools, webhook. [Lambda Web Adapter](https://github.com/aws/aws-lambda-web-adapter) turns Lambda events into web requests | Per environment, managed by Terraform |
 | ECR repository | The backend's Docker images | Created once by hand; **survives destroy** |
 | PostgreSQL (Neon) | Conversation history; a chat is deleted 30 days after its last message, the next time any chat is saved | Project created once by hand, tables by the migrations |
-| S3 memory bucket | Per-session notification counters (and conversations from before PostgreSQL) | Per environment, emptied on destroy |
+| S3 memory bucket | Per-session notification counters | Per environment, emptied on destroy |
 | S3 knowledge bucket | Questions answered by Ezz via Telegram | Created once by hand; **survives destroy** |
 | SSM Parameter Store | OpenRouter API key, Telegram bot token, webhook secret, chat ID | Created once by hand; **survives destroy** |
 | S3 state bucket | Terraform remote state with S3-native locking | Created once by hand |
@@ -153,7 +153,7 @@ flowchart LR
 ### Chat request
 
 1. The frontend sends `POST /chat/stream` with the message and an optional `session_id`. The answer comes back as server-sent events: `status` (a playful line while the model thinks), `token` (a piece of the answer), then `done` or `error`.
-2. The Lambda loads the session history from the memory bucket.
+2. The Lambda loads the session history from PostgreSQL.
 3. The system prompt is built from `backend/data/` plus all learned Q&A entries (cached for 60 seconds).
 4. The model is called through OpenRouter with two tools available. If it requests a tool, the tool runs and the model is called again. This happens at most three times per message, after which the model must answer without tools.
 5. Each piece of the reply is passed on as soon as the model writes it. When the reply is complete, the updated history is saved.
@@ -412,7 +412,7 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | `TELEGRAM_BOT_TOKEN_PARAM`, `TELEGRAM_WEBHOOK_SECRET_PARAM`, `TELEGRAM_CHAT_ID_PARAM` | SSM parameter **names** for Telegram |
 | `KNOWLEDGE_BUCKET` | Name of the persistent knowledge bucket |
 | `DATABASE_URL_PARAM` | Name of the SSM parameter with the PostgreSQL address |
-| `S3_BUCKET`, `USE_S3` | Notification counters (conversations too, when there is no database) |
+| `S3_BUCKET`, `USE_S3` | Notification counters. With `USE_S3=true` a database is required |
 | `CORS_ORIGINS` | Allowed frontend origin(s) |
 
 ---

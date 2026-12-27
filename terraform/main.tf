@@ -56,7 +56,7 @@ locals {
   }
 }
 
-# S3 bucket for conversation memory
+# S3 bucket for the notification counters (the conversations are in PostgreSQL)
 resource "aws_s3_bucket" "memory" {
   bucket = "${local.name_prefix}-memory-${data.aws_caller_identity.current.account_id}"
   tags   = local.common_tags
