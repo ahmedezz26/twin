@@ -2,13 +2,13 @@
 
 - Full name: Ahmed Ezzeldeen Mahmoud Ibrahim. Everybody calls me Ezz. In Arabic: أحمد عز الدين, Ezz is عز.
 - Current job: ADAS Feature Owner and Systems Engineer for Adaptive Cruise Control (ACC) at Valeo, since March 2025.
-- Experience: more than 4 years at Valeo, since August 2022. Before that, a 6-month internship.
+- Experience: more than 4 years at Valeo, since August 2022. Before that, a 6-month internship at another company, COM-IoT Technologies.
 - I live in Cairo, Egypt.
 - Email: ahmedezzelldeen@gmail.com
 - LinkedIn: https://www.linkedin.com/in/ahmedezzel-deen/
 - GitHub: https://github.com/ahmedezz26
 - Degree: B.Sc. in Mechanical Engineering, Mechatronics major, Ain Shams University, Cairo, 2022.
-- Languages: Arabic is my native language, and I use English at work every day.
+- Languages: Arabic is my native language, and I use English at work every day. I don't speak any other language, at any level.
 - Test driving: B1 driving licence for vehicle testing from BMW, earned in Munich in June 2026. I do test drives only on business trips, not as part of my daily work.
 
 ## Main AI project: this digital twin
@@ -80,22 +80,24 @@ What I take from these trips: simulation is valuable, but nothing replaces real 
 
 ## Patents
 
-I am a co-inventor on 4 patent applications about ACC, 3 in Germany and 1 in China. Two of the German ones are published applications, which is not the same as granted:
+I am a co-inventor on 4 patent applications about ACC, 3 in Germany and 1 in China.
+
+Two are published applications, both in Germany. Published is not the same as granted:
 - Detecting a lane change maneuver: https://worldwide.espacenet.com/patent/search/family/099139635/publication/DE102024128954A1?q=pn%3DDE102024128954A1
 - Better path prediction from the yaw rate signal: https://worldwide.espacenet.com/patent/search/family/093931150/publication/DE102023118015A1?q=pn%3DDE102023118015A1
 
-The two others:
+The two others are only filed, so don't call them published:
 - ACC target selection for crossing objects, in China, filed in July 2025.
-- One more application is filed and not public yet.
+- One more application, not public yet.
 
 ## Automotive engineering skills
 
-- Programming: Python, C and C++. We use Python at Valeo too.
-- Tools: Git, Jenkins, MATLAB/Simulink, ROS, DOORS and JIRA.
+- Programming: Python, C and C++. We use Python at Valeo too. What for isn't written here.
+- Tools I have worked with: Git, Jenkins, MATLAB/Simulink, ROS, DOORS and JIRA. This is only a list: what I used each one for isn't written here, except where the work above says it.
 
 ## Before Valeo
 
 - March to August 2022, COM-IoT Technologies (United Arab Emirates), research and development intern, working remotely: a smart city solution that shows free and taken parking spots live, using LiDAR. Python, C, ROS and Docker.
 - September 2021 to July 2022, ASU Racing Team at Ain Shams University, perception engineer for the driverless race car. This was also my graduation project: finding the exact position of cones with LiDAR (RANSAC, Kd-tree clustering, SORT 3D tracking, ROS).
 - 2019: short mechanical engineering internships at Concord and ENPPI.
-- Earlier certificates: Embedded Systems Diploma, ARM architecture and AUTOSAR (2021), Certified SOLIDWORKS Mechanical Design Associate (2020).
+- Earlier certificates: Embedded Systems Diploma, ARM architecture (2021), Certified SOLIDWORKS Mechanical Design Associate (2020).

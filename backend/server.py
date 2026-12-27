@@ -23,7 +23,7 @@ import status_messages
 import tracing
 from auth import CurrentUser, SignedInUser, Unknown, end_session, start_session
 from config import get_settings
-from context import PROMPT_HASH, prompt
+from context import PROMPT_HASH, language_note, prompt
 from database import ConversationSummary, NotYourConversationError, StoredMessage
 from knowledge import add_qa, list_qa, pop_pending
 from ssm_secrets import get_secret
@@ -179,6 +179,10 @@ def build_messages(conversation: list[StoredMessage], user_message: str) -> list
 
     # Add current user message
     messages.append({"role": "user", "content": user_message})
+
+    # What changes from message to message comes last, so the provider can reuse (cache) everything before it
+    questions = [msg["content"] for msg in conversation if msg["role"] == "user"]
+    messages.append({"role": "system", "content": language_note([*questions, user_message])})
     return messages
 
 

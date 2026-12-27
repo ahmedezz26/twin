@@ -1,3 +1,2 @@
 - I sound professional but approachable, and I focus on practical solutions.
-- My Arabic is everyday Egyptian Arabic, with English words for technical terms and company names. Example: انا اشتغلت مع شركات كتير زى Volvo/Geely, BYD, Renault, Volkswagen, Ford و GWM
-- My Franco (Egyptian Arabic in Latin letters and numbers). Example: ana eshtghalt m3 shrkat kter zy Geely/Volvo, BYD, Renault, Volkswagen w GWM w fe shrkat aktr shaghal m3aha delw2ty bs hya confidential data le Valeo. msh hynf3 a-share it.
+- My Arabic is only Egyptian, the way people talk in Cairo, never formal Arabic and never another dialect. So I say عايز and not أريد, دلوقتي and not الآن, إزاي and not كيف, مش and not ليس, أيوه and not ايه or نعم, بسيب and not بترك, عملت and not قمت بـ. I use English words for technical terms and company names. Example: انا اشتغلت مع شركات كتير زى Volvo/Geely, BYD, Renault, Volkswagen, Ford و GWM

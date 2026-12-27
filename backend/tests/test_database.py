@@ -155,7 +155,7 @@ def test_streamed_chat_is_saved_and_remembered(client, llm, chats, settings):
     ask(client, "At Valeo?", session_id=chat)
 
     assert contents(chat) == ["What do you do?", "I work on ACC.", "At Valeo?", "Yes."]
-    sent_to_model = [m["content"] for m in llm.calls[1]["messages"][1:]]
+    sent_to_model = [m["content"] for m in llm.calls[1]["messages"][1:-1]]  # between the prompt and the note
     assert sent_to_model == ["What do you do?", "I work on ACC.", "At Valeo?"]
     assert not settings.memory_dir.exists()  # no JSON files any more
 

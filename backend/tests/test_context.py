@@ -3,6 +3,8 @@
 import re
 from datetime import UTC, datetime
 
+import pytest
+
 import context
 import resources
 
@@ -39,7 +41,7 @@ def test_learned_answers_are_in_the_prompt(monkeypatch):
 
 def test_only_the_last_line_changes_from_day_to_day():
     """The model provider can reuse (cache) the start of a prompt only up to the first difference"""
-    assert context.prompt().strip().splitlines()[-1] == f"Today is {datetime.now(UTC):%Y-%m-%d}."
+    assert context.prompt().strip().splitlines()[-1] == f"Today is {datetime.now(UTC):%Y-%m-%d} (UTC)."
 
 
 def test_the_hash_names_the_version_of_the_prompt(monkeypatch):
@@ -53,3 +55,20 @@ def test_the_hash_names_the_version_of_the_prompt(monkeypatch):
 
     monkeypatch.setattr(context, "profile", resources.profile + "\n- A new fact")
     assert context.compute_prompt_hash() != version
+
+
+@pytest.mark.parametrize(
+    ("messages", "note"),
+    [
+        (["Where do you live?"], context.ANSWER_IN_ENGLISH),
+        (["enta sakn fein dlw2ty?"], context.ANSWER_IN_ENGLISH),  # Franco
+        (["ساكن فين؟"], context.ANSWER_IN_ARABIC),
+        (["اشتغلت على ACC في Valeo؟"], context.ANSWER_IN_ARABIC),
+        (["ساكن فين؟", "And where do you work?"], context.ANSWER_IN_ENGLISH),  # the last message counts
+        (["أكلمك إزاي؟", "visitor@example.com"], context.ANSWER_IN_ARABIC),  # an address has no language
+        (["How can I reach you?", "visitor@example.com"], context.ANSWER_IN_ENGLISH),
+        (["👍"], context.ANSWER_IN_ENGLISH),
+    ],
+)
+def test_the_code_decides_the_language(messages, note):
+    assert context.language_note(messages) == note

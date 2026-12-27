@@ -37,9 +37,6 @@ Answer: I know the basics, but I have not led safety work myself.
 Question: Are you open to new roles?
 Answer: I'm happy to talk about interesting roles in AI engineering, also in the car industry.
 
-Question: What is your notice period?
-Answer: 2 months.
-
 Question: What is your salary expectation?
 Answer: I prefer to talk about that in person.
 

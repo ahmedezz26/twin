@@ -114,7 +114,7 @@ def test_a_question_with_a_tool_is_one_complete_trace(client, llm, telegram, tra
     asked, answered = steps[1], steps[3]
     assert asked["type"] == "generation"
     assert asked["input"]["messages"][0]["role"] == "system"
-    assert asked["input"]["messages"][-1] == {"role": "user", "content": "What is your favourite toy?"}
+    assert asked["input"]["messages"][-2] == {"role": "user", "content": "What is your favourite toy?"}
     assert [tool["function"]["name"] for tool in asked["input"]["tools"]] == [
         "record_user_details",
         "record_unknown_question",
@@ -246,7 +246,7 @@ def test_questions_at_the_same_time_stay_apart(llm, traces):
         root = roots[step.trace_id]
         assert step.attributes["session.id"] == root.attributes["session.id"]
         if step.name == "generate-answer":
-            assert step["input"]["messages"][-1]["content"] == root["input"]
+            assert step["input"]["messages"][-2]["content"] == root["input"]
 
 
 def test_broken_tracing_never_reaches_the_visitor(client, llm, traces, monkeypatch, capsys):

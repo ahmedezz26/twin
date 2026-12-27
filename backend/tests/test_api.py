@@ -14,6 +14,7 @@ from openai.types.chat import ChatCompletion
 
 import knowledge
 import server
+from database import StoredMessage
 
 WEBHOOK_SECRET = "test-webhook-secret"
 AHMED_CHAT_ID = "12345"
@@ -237,3 +238,18 @@ def test_unexpected_error_does_not_leak_internal_details(client, monkeypatch):
     assert response.status_code == 500
     assert "internal detail" not in response.text
     assert "twin-memory-prod" not in response.text
+
+
+def test_the_start_of_a_request_can_come_from_the_cache():
+    """The model provider reuses its work for a request up to the first difference from an earlier one"""
+    earlier: list[StoredMessage] = [
+        {"role": "user", "content": "Hi", "timestamp": ""},
+        {"role": "assistant", "content": "Hello", "timestamp": ""},
+    ]
+
+    english = server.build_messages([], "Hi")
+    arabic = server.build_messages([], "ساكن فين؟")
+    follow_up = server.build_messages(earlier, "Where do you live?")
+
+    assert english[0] == arabic[0] == follow_up[0], "the long system prompt is the same for every visitor"
+    assert follow_up[: len(english) - 1] == english[:-1], "a follow-up starts like the request before it"
