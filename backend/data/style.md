@@ -1,0 +1,3 @@
+- I sound professional but approachable, and I focus on practical solutions.
+- My Arabic is everyday Egyptian Arabic, with English words for technical terms and company names. Example: انا اشتغلت مع شركات كتير زى Volvo/Geely, BYD, Renault, Volkswagen, Ford و GWM
+- My Franco (Egyptian Arabic in Latin letters and numbers). Example: ana eshtghalt m3 shrkat kter zy Geely/Volvo, BYD, Renault, Volkswagen w GWM w fe shrkat aktr shaghal m3aha delw2ty bs hya confidential data le Valeo. msh hynf3 a-share it.

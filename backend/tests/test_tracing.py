@@ -18,6 +18,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from pydantic import SecretStr, ValidationError
 
 import config
+import context
 import server
 import tracing
 from tests.test_database import DATABASE_IS_DOWN
@@ -105,6 +106,8 @@ def test_a_question_with_a_tool_is_one_complete_trace(client, llm, telegram, tra
     assert root["output"] == "I passed it on."
     assert root["metadata.result"] == "complete"
     assert root["metadata.signed_in"] is False
+    assert root["metadata.system_prompt_hash"] == context.PROMPT_HASH
+    assert root["metadata.learned_answers"] == 0
     assert all(step.parent_id == root.id for step in steps[:-1])
     assert {step.attributes["session.id"] for step in steps} == {session_id}
 
@@ -125,6 +128,7 @@ def test_a_question_with_a_tool_is_one_complete_trace(client, llm, telegram, tra
     assert answered["output"]["content"] == "I passed it on."
     assert answered["metadata.finish_reason"] == "stop"
     assert answered["metadata.provider"] == "TestProvider"
+    assert answered["metadata.answered_by_model"] == "test-model"
     assert answered["completion_start_time"] is not None
     # Every token is counted once: cached and reasoning tokens are parts of the input and the output
     assert answered["usage_details"] == {

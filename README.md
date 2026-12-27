@@ -29,7 +29,7 @@ The whole stack runs on AWS, is defined in Terraform, and is deployed through Gi
 
 ## Features
 
-- **Grounded answers.** The twin answers from Ezz's resume, LinkedIn profile, summary and style notes, plus previously answered questions. The system prompt forbids inventing stories, opinions or numbers.
+- **Grounded answers.** The twin answers from Ezz's profile and written answers, plus previously answered questions. The system prompt forbids inventing stories, opinions or numbers.
 - **Unknown-question escalation.** When a career question can't be answered from the available data, the twin records it and sends it to Ezz on Telegram.
 - **Learning loop.** When Ezz replies to that Telegram message, the answer is saved to a persistent knowledge store and used in all future conversations, with no redeploy.
 - **Lead capture.** Visitors who want to get in touch can leave an email address. It's checked for a valid format and a domain that receives email, then forwarded to Ezz on Telegram.
@@ -79,7 +79,7 @@ flowchart LR
 |---|---|
 | Frontend | Next.js 16 (static export), React 19, Tailwind CSS, TypeScript |
 | Backend | Python 3.13, FastAPI, Pydantic Settings, Lambda Web Adapter, OpenAI Python SDK, dnspython |
-| LLM | `openai/gpt-5-mini` via [OpenRouter](https://openrouter.ai), with tool calling and configurable reasoning effort |
+| LLM | `openai/gpt-5-mini-2025-08-07` (one exact version, so it only changes when we change it) via [OpenRouter](https://openrouter.ai), with tool calling and configurable reasoning effort |
 | Infrastructure | Terraform (AWS provider 6.x), S3 backend with `use_lockfile` |
 | AWS services | Lambda, API Gateway, CloudFront, S3, SSM Parameter Store, IAM |
 | CI/CD | GitHub Actions: checks on every pull request, deploy after merge with OIDC (no long-lived AWS keys) |
@@ -98,7 +98,7 @@ flowchart LR
 │   ├── server.py              # FastAPI app: /chat, /chat/stream (SSE), /health, /telegram-webhook, tool loop
 │   ├── config.py              # All settings in one validated Pydantic Settings class
 │   ├── context.py             # System prompt (grounding rules, style, learned Q&A, tool rules)
-│   ├── resources.py           # Loads resume, LinkedIn, summary, facts and style from data/
+│   ├── resources.py           # Loads the profile, answers and style notes from data/
 │   ├── tools.py               # LLM tools, Telegram sender, per-session notification limit
 │   ├── knowledge.py           # Learned Q&A store (S3 in AWS, local folder in development)
 │   ├── auth.py                # Who is asking: checks the Google sign-in, then our own sessions
@@ -288,7 +288,7 @@ aws ssm put-parameter --name /twin/telegram/webhook_secret --type SecureString -
 
 ### 6. Knowledge data
 
-Put the twin's source material in `backend/data/`: `resume.pdf`, `linkedin.pdf`, `summary.txt`, `facts.json` and `style.txt`. Everything the twin says about its owner must be traceable to these files or to the learned Q&A.
+Put the twin's source material in `backend/data/`: `facts.json` (names), `profile.md` (career, projects, courses, skills), `answers.md` (questions answered in the owner's own words) and `style.md` (how the owner talks). They are public, so keep phone numbers and other private details out. Everything the twin says about its owner must be traceable to these files or to the learned Q&A.
 
 ---
 
@@ -298,7 +298,7 @@ Create a `.env` file in the project root (see `.env.example`):
 
 ```bash
 OPENROUTER_API_KEY=sk-or-v1-...
-OPENROUTER_MODEL=openai/gpt-5-mini
+OPENROUTER_MODEL=openai/gpt-5-mini-2025-08-07
 TELEGRAM_BOT_TOKEN=...
 TELEGRAM_CHAT_ID=...
 TELEGRAM_WEBHOOK_SECRET=any-random-value-for-local-testing
@@ -394,7 +394,7 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 |---|---|---|
 | `project_name` | `twin` | Resource name prefix |
 | `environment` | `dev` | `dev`, `test` or `prod` |
-| `openrouter_model` | `openai/gpt-5-mini` | OpenRouter model ID |
+| `openrouter_model` | `openai/gpt-5-mini-2025-08-07` | OpenRouter model ID, with its date: one exact version |
 | `openrouter_reasoning_effort` | `low` | `minimal`, `low`, `medium` or `high` |
 | `lambda_timeout` | `60` | Lambda timeout in seconds |
 | `lambda_memory` | `512` | Memory of the streaming Lambda in MB |
