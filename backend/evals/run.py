@@ -133,13 +133,15 @@ def load_cases(only: str | None) -> list[Case]:
     return cases
 
 
-def configure(api_key: SecretStr, model: str, effort: str, workdir: Path) -> None:
-    """Point the twin at a throwaway folder and the eval key, then put fakes at the boundaries.
+def use_eval_settings(
+    api_key: SecretStr, model: str, effort: str, workdir: Path, knowledge: Path = FIXTURE_KNOWLEDGE, **extra: Any
+) -> None:
+    """Point the twin at a throwaway folder and the eval key.
 
     Must run before server is imported: server reads the settings while it is being imported.
     """
     knowledge_dir = workdir / "knowledge"
-    shutil.copytree(FIXTURE_KNOWLEDGE, knowledge_dir)  # a fixed copy, so pending questions never touch the repo
+    shutil.copytree(knowledge, knowledge_dir)  # a copy, so pending questions never touch the original
     config._settings = config.Settings(
         _env_file=None,  # never read the twin's own .env values (its key, Telegram token...)
         openrouter_api_key=api_key,
@@ -147,21 +149,35 @@ def configure(api_key: SecretStr, model: str, effort: str, workdir: Path) -> Non
         openrouter_reasoning_effort=effort,  # type: ignore[arg-type]  # validated by Settings at runtime
         memory_dir=workdir / "memory",
         knowledge_dir=knowledge_dir,
+        **extra,
     )
 
-    import server
+
+def fake_telegram(sent: Callable[[str], None]) -> None:
+    """Messages go to `sent` instead of Ezz's phone. It looks like a success to the twin: with Telegram
+    switched off its tools would report an error, and it would answer differently than the live twin."""
     import tools
 
     message_ids = itertools.count(1000)
 
     def fake_send_telegram(text: str, reply_to_message_id: int | None = None) -> int | None:
-        _current.telegram.append(text)
+        sent(text)
         return next(message_ids)
+
+    tools.send_telegram = fake_send_telegram  # the chat path sends through tools; only the webhook uses server's copy
+
+
+def configure(api_key: SecretStr, model: str, effort: str, workdir: Path) -> None:
+    """Prepare the twin for the golden questions: eval settings, and fakes at the boundaries"""
+    use_eval_settings(api_key, model, effort, workdir)
+    fake_telegram(lambda text: _current.telegram.append(text))
+
+    import server
+    import tools
 
     def fake_email_domain_accepts_mail(domain: str) -> bool:
         return domain.lower() in REAL_EMAIL_DOMAINS
 
-    tools.send_telegram = fake_send_telegram  # the chat path sends through tools; only the webhook uses server's copy
     tools.email_domain_accepts_mail = fake_email_domain_accepts_mail
 
     def recording(name: str, tool: Callable[..., "ToolResult"]) -> Callable[..., "ToolResult"]:

@@ -6,6 +6,7 @@ dependencies = [
     "boto3>=1.43.103",
     "dnspython>=2.8.0",
     "fastapi>=0.141.1",
+    "langfuse>=4.18.0,<5",
     "openai>=3.19.2",
     "psycopg[binary]>=3.3.11",
     "pydantic-settings>=2.15.0",

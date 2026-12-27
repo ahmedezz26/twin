@@ -104,6 +104,7 @@ flowchart LR
 │   ├── auth.py                # Who is asking: checks the Google sign-in, then our own sessions
 │   ├── database.py            # Conversations in PostgreSQL (local development for now): all the SQL
 │   ├── migrations/            # Alembic migrations that create the database tables
+│   ├── tracing.py             # Optional: records every step of an answer in Langfuse (off without its keys)
 │   ├── ssm_secrets.py         # Reads secrets from .env locally or SSM Parameter Store on Lambda
 │   ├── status_messages.py     # Playful "working on it" lines shown while an answer streams
 │   ├── Dockerfile             # Backend image, the same on a laptop, in CI and on Lambda (uv, multi-stage, non-root)
@@ -111,7 +112,7 @@ flowchart LR
 │   ├── pyproject.toml         # Dependencies and Ruff, mypy and pytest settings
 │   ├── uv.lock                # Exact locked versions
 │   ├── tests/                 # pytest suite (no internet, no secrets; the database tests need the local PostgreSQL)
-│   ├── evals/                 # Behaviour evals: cases.yaml, run.py, judge.py, baseline.json
+│   ├── evals/                 # Behaviour evals: cases.yaml, run.py, judge.py, baseline.json; ask.py records traces of test questions
 │   └── data/                  # Source of truth for the twin's knowledge
 ├── frontend/
 │   ├── app/                   # Next.js app router (layout, page, styles)

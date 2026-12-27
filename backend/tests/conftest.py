@@ -33,6 +33,8 @@ SAFE_DEFAULTS: dict[str, Any] = {
     "use_s3": False,
     "s3_bucket": "",
     "knowledge_bucket": "",
+    "langfuse_public_key": "",
+    "langfuse_secret_key": None,
     "openrouter_api_key": None,
     "openrouter_api_key_param": "",
     "telegram_bot_token": None,
@@ -49,6 +51,7 @@ import knowledge
 import server
 import ssm_secrets
 import tools
+import tracing
 
 
 class NetworkBlockedError(RuntimeError):
@@ -87,6 +90,7 @@ def settings(monkeypatch, tmp_path):
     monkeypatch.setattr(knowledge, "_s3_client", None)
     monkeypatch.setattr(tools, "_s3_client", None)
     monkeypatch.setattr(server, "_llm_client", None)
+    monkeypatch.setattr(tracing, "_client", None)
 
     # Block real network connections and DNS lookups
     monkeypatch.setattr(socket.socket, "connect", _blocked)

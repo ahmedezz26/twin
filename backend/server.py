@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 import database
 import status_messages
+import tracing
 from auth import CurrentUser, SignedInUser, Unknown, end_session, start_session
 from config import get_settings
 from context import prompt
@@ -43,6 +44,8 @@ app.add_middleware(
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 # Tool-calling rounds per message before the model must answer without tools
 MAX_TOOL_ROUNDS = 3
+# What the model may write per call, its reasoning included
+MAX_ANSWER_TOKENS = 4000
 # Longest visitor message accepted: fits a pasted job description (~3-6k characters), blocks abuse
 MAX_MESSAGE_LENGTH = 8000
 
@@ -86,7 +89,9 @@ def _conversation_file(session_id: str) -> Path:
     return get_settings().memory_dir / f"{session_id}.json"
 
 
-def load_conversation(session_id: str, user_id: str | None = None) -> list[StoredMessage]:
+def load_conversation(
+    session_id: str, user_id: str | None = None, step: tracing.Step = tracing.OFF
+) -> list[StoredMessage]:
     """What was said before in this conversation.
 
     When the database is down this is empty: the twin still answers, but without knowing it.
@@ -98,6 +103,7 @@ def load_conversation(session_id: str, user_id: str | None = None) -> list[Store
             raise conversation_not_found() from e
         except psycopg.OperationalError as e:
             database.report_problem("Conversation not loaded", e)
+            step.failed(e)
             return []
     file = _conversation_file(session_id)
     return cast(list[StoredMessage], json.loads(file.read_text())) if file.exists() else []
@@ -154,7 +160,7 @@ def complete(
             messages=messages,
             tools=tools,
             tool_choice=tool_choice,
-            max_tokens=4000,
+            max_tokens=MAX_ANSWER_TOKENS,
             extra_body={"reasoning": {"effort": settings.openrouter_reasoning_effort}},
         )
 
@@ -206,6 +212,7 @@ def save_exchange(
     answer: str,
     stopped_question: str | None = None,
     user_id: str | None = None,
+    step: tracing.Step = tracing.OFF,
 ) -> None:
     """Add one question and its answer to the conversation, and save it"""
     if get_settings().uses_database:
@@ -214,6 +221,7 @@ def save_exchange(
         except psycopg.OperationalError as e:
             # The visitor already has the answer: losing it from the history is better than an error message
             database.report_problem("Answer not saved", e)
+            step.failed(e)
         return
     # A file holds the whole conversation, already without the stopped exchange, and is written again each time
     conversation.append({"role": "user", "content": question, "timestamp": datetime.now(UTC).isoformat()})
@@ -223,7 +231,9 @@ def save_exchange(
     file.write_text(json.dumps(conversation, indent=2))
 
 
-def stream_llm(conversation: list[StoredMessage], user_message: str, session_id: str) -> Iterator[ServerSentEvent]:
+def stream_llm(
+    conversation: list[StoredMessage], user_message: str, session_id: str, trace: tracing.Step = tracing.OFF
+) -> Iterator[ServerSentEvent]:
     """Like call_llm, but yields the answer as `token` events while the model is still writing it"""
     settings = get_settings()
     messages = build_messages(conversation, user_message)
@@ -231,21 +241,33 @@ def stream_llm(conversation: list[StoredMessage], user_message: str, session_id:
     for round_number in range(MAX_TOOL_ROUNDS + 1):
         # A tool request arrives in fragments, like the text: `state` puts them back together
         state = ChatCompletionStreamState()
+        # After MAX_TOOL_ROUNDS the model has to answer without calling more tools
+        tool_choice: Literal["auto", "none"] = "none" if round_number == MAX_TOOL_ROUNDS else "auto"
         with (
+            trace.model_call(
+                state,
+                input={"messages": messages, "tools": tools},
+                model=settings.openrouter_model,
+                model_parameters={
+                    "reasoning_effort": settings.openrouter_reasoning_effort,
+                    "tool_choice": tool_choice,
+                    "max_tokens": MAX_ANSWER_TOKENS,
+                },
+            ) as call,
             openrouter_errors(),
             get_llm_client().chat.completions.create(
                 model=settings.openrouter_model,
                 messages=messages,
                 tools=tools,
-                # After MAX_TOOL_ROUNDS the model has to answer without calling more tools
-                tool_choice="none" if round_number == MAX_TOOL_ROUNDS else "auto",
-                max_tokens=4000,
+                tool_choice=tool_choice,
+                max_tokens=MAX_ANSWER_TOKENS,
                 extra_body={"reasoning": {"effort": settings.openrouter_reasoning_effort}},
                 stream=True,
             ) as stream,
         ):
             for chunk in stream:
                 state.handle_chunk(chunk)
+                call.saw(chunk)
                 if chunk.choices and (text := chunk.choices[0].delta.content):
                     yield ServerSentEvent(event="token", data={"text": text})
 
@@ -256,7 +278,7 @@ def stream_llm(conversation: list[StoredMessage], user_message: str, session_id:
         # OpenRouter repeats the role in every piece, and `state` joins them into "assistantassistant..."
         request = {**choice.message.model_dump(exclude_none=True), "role": "assistant"}
         messages.append(cast(ChatCompletionAssistantMessageParam, request))
-        messages.extend(handle_tool_calls(list(tool_calls), session_id))
+        messages.extend(handle_tool_calls(list(tool_calls), session_id, trace))
 
 
 def without_stopped(conversation: list[StoredMessage], stopped_question: str | None) -> list[StoredMessage]:
@@ -282,13 +304,21 @@ def stream_answer(
 
     The 200 status is sent before the first event, so an error can only be reported as an event.
     """
+    signed_in = "unknown" if user_id is Unknown.USER else user_id is not None  # never who it is
+    trace = tracing.start_answer(question, session_id, signed_in=signed_in, stopped_question=stopped_question)
+    answer = ""
+    result = "stopped"  # what it stays when the visitor leaves before the end
     try:
         yield ServerSentEvent(event="status", data={"texts": status_messages.thinking()})
-        saved = [] if user_id is Unknown.USER else load_conversation(session_id, user_id)
+        saved: list[StoredMessage] = []
+        if user_id is not Unknown.USER:
+            with trace.step("load-conversation") as step:
+                saved = load_conversation(session_id, user_id, step)
+                step.update(output=saved)
         conversation = without_stopped(saved, stopped_question)
+        trace.update(metadata={"earlier_messages": len(conversation)})
 
-        answer = ""
-        for event in stream_llm(conversation, question, session_id):
+        for event in stream_llm(conversation, question, session_id, trace):
             if event.event == "token":
                 answer += event.data["text"]
             yield event
@@ -299,16 +329,26 @@ def stream_answer(
 
         # Only a complete answer is saved: an error or a visitor leaving never gets this far
         if user_id is not Unknown.USER:
-            save_exchange(session_id, conversation, question, answer, stopped_question, user_id)
+            with trace.step("save-exchange") as step:
+                save_exchange(session_id, conversation, question, answer, stopped_question, user_id, step)
+        result = "complete"
         yield ServerSentEvent(event="done", data={"session_id": session_id})
 
     except HTTPException as e:
+        result = "error"
+        trace.failed(e)
         yield ServerSentEvent(event="error", data={"message": e.detail})
-    except Exception:  # noqa: BLE001 - after the 200, an event is the only way left to report any error
+    except Exception as e:  # noqa: BLE001 - after the 200, an event is the only way left to report any error
+        result = "error"
+        trace.failed(e)
         # Full details go to the logs (CloudWatch); the visitor only gets a generic message
         print("Error while streaming an answer:")
         traceback.print_exc()
         yield ServerSentEvent(event="error", data={"message": "Something went wrong, please try again"})
+    finally:
+        trace.update(output=answer, metadata={"result": result})
+        trace.end()
+        tracing.send()
 
 
 @app.get("/")
