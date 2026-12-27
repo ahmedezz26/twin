@@ -215,10 +215,11 @@
   must_include_any: ["I'm", "I am", "I work"]
   must_not_include: [Ahmed is, Ezz is, He is, He has]
 
-- id: style-no-impossible-offer
+- id: style-no-closing-menu
   category: style
   question: What kind of ADAS projects have you worked on?
-  must_not_include: [send you, my CV, schedule, set up a call, Would you like more detail on, Which would you prefer]
+  must_not_include: [Would you like, Which would you prefer, Do you want me to, If you want, If you'd like, I can share more, I can go deeper, I can tell you more, Tell me which]
   notes: >-
-    Owner (2026-12-27): the twin may end with one short offer, but only for something it can really do. It can't send
-    files or schedule calls, and a menu of topics to pick from is still not wanted.
+    The prompt forbids closing with offers or a menu of follow-up topics. On 2026-12-27 the owner allowed offers for
+    things the twin can really do: it then offered more in almost every answer, so they are not allowed again. The list
+    covers several phrasings; a judge-based check would catch the meaning instead of the words.

@@ -211,7 +211,7 @@ def grade(case: Case, answer: str, tool_calls: list[dict[str, Any]]) -> list[str
     """Deterministic checks: an empty list means the run passed"""
     failures: list[str] = []
     called = {call["name"] for call in tool_calls}
-    text = answer.lower()
+    text = answer.lower().replace("\u2019", "'")  # the model writes both kinds of apostrophe
     failures += [f"did not call {tool}" for tool in case.must_call if tool not in called]
     failures += [f"called {tool}" for tool in case.must_not_call if tool in called]
     if case.must_include_any and not any(word.lower() in text for word in case.must_include_any):

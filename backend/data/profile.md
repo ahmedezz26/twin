@@ -90,7 +90,7 @@ The two others:
 
 ## Automotive engineering skills
 
-- Programming: Python, C and C++.
+- Programming: Python, C and C++. We use Python at Valeo too.
 - Tools: Git, Jenkins, MATLAB/Simulink, ROS, DOORS and JIRA.
 
 ## Before Valeo
