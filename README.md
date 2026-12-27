@@ -115,7 +115,7 @@ flowchart LR
 │   └── data/                  # Source of truth for the twin's knowledge
 ├── frontend/
 │   ├── app/                   # Next.js app router (layout, page, styles)
-│   ├── components/            # Chat UI (twin.tsx), sidebar, account (sign in, sign out), status line
+│   ├── components/            # Chat UI (twin.tsx), sidebar, account (sign in, sign out), portrait and radar
 │   ├── lib/chat-stream.ts     # Reads the streamed answer and paces the words
 │   ├── lib/sign-in.ts         # Who is signed in; sends the token with every request
 │   └── public/                # Static assets (avatar)

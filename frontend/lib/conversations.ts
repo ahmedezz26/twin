@@ -8,6 +8,25 @@ export interface ConversationSummary {
     updated_at: string;
 }
 
+/** The list under "Today", "Yesterday" and so on, in the visitor's own time zone. Empty groups are left out. */
+export function groupByAge(
+    conversations: ConversationSummary[],
+    now = new Date()
+): { label: string; chats: ConversationSummary[] }[] {
+    const daysAgo = (days: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - days);
+    const groups = [
+        { label: 'Today', since: daysAgo(0) },
+        { label: 'Yesterday', since: daysAgo(1) },
+        { label: 'Last 7 days', since: daysAgo(7) },
+        { label: 'Earlier', since: new Date(0) },
+    ].map((group) => ({ ...group, chats: [] as ConversationSummary[] }));
+    for (const conversation of conversations) {
+        const updatedAt = new Date(conversation.updated_at);
+        groups.find(({ since }) => updatedAt >= since)?.chats.push(conversation);
+    }
+    return groups.filter(({ chats }) => chats.length > 0).map(({ label, chats }) => ({ label, chats }));
+}
+
 export interface SavedMessage {
     role: 'user' | 'assistant';
     content: string;
