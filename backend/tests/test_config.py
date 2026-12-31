@@ -20,7 +20,7 @@ def make(**values):
 def test_defaults_match_production():
     settings = make()
 
-    assert settings.openrouter_model == "openai/gpt-5-mini-2025-08-07"
+    assert settings.openrouter_model == "openai/gpt-6.1-terra-20261026"
     assert settings.openrouter_reasoning_effort == "low"  # terraform.tfvars uses low too
     assert settings.use_s3 is False
 
@@ -64,7 +64,7 @@ def test_cors_origins_are_read_as_a_comma_separated_list(monkeypatch):
 
 def test_the_model_is_one_exact_version():
     """A name without a date can move to a newer version without a change on our side, and so without evals"""
-    assert re.search(r"-\d{4}-\d{2}-\d{2}$", make().openrouter_model)
+    assert re.search(r"-20\d{2}-?\d{2}-?\d{2}$", make().openrouter_model)  # ...-2025-08-07 or ...-20261026
     assert production_model() == (make().openrouter_model, make().openrouter_reasoning_effort)
 
 
@@ -82,7 +82,7 @@ def test_lambda_environment_set_by_terraform_is_valid(monkeypatch):
         "CORS_ORIGINS": "https://d123.cloudfront.net",
         "S3_BUCKET": "twin-dev-memory",
         "USE_S3": "true",
-        "OPENROUTER_MODEL": "openai/gpt-5-mini-2025-08-07",
+        "OPENROUTER_MODEL": "openai/gpt-6.1-terra-20261026",
         "OPENROUTER_REASONING_EFFORT": "medium",
         "OPENROUTER_API_KEY_PARAM": "/twin/openrouter_api_key",
         "KNOWLEDGE_BUCKET": "twin-knowledge",

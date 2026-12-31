@@ -19,7 +19,7 @@ variable "environment" {
 variable "openrouter_model" {
   description = "OpenRouter model ID, with its date: one exact version"
   type        = string
-  default     = "openai/gpt-5-mini-2025-08-07"
+  default     = "openai/gpt-6.1-terra-20261026"
 }
 
 variable "openrouter_reasoning_effort" {

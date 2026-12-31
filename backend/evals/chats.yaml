@@ -4,11 +4,12 @@
 #   id                  its number in the error analysis
 #   check               the mistake that Ezz found, the only thing that is checked in this chat (see chats.py)
 #   expected            what a good answer does. For the reader: only the check decides
-#   kind                capability: the live twin makes this mistake
-#   baseline_pass_rate  the share of five runs of the live twin without the mistake
+#   kind                capability: a known mistake, so a failed run is no surprise
+#   baseline_pass_rate  the share of five runs of the live twin without the mistake (GPT-6.1 Terra)
 #   questions           asked one after the other in the same chat
 #
-# n236 was good in all five runs, but the same version of the twin made the mistake when Ezz read it. So it isn't fixed.
+# Ezz found the mistakes in answers of GPT-5 mini. With GPT-6.1 Terra, 14 of the 20 chats were good in all five runs. They
+# stay capability tests for now: five good runs can be luck. n236 had five with GPT-5 mini too, and still made the mistake.
 #
 # A new chat starts without a kind. Let five runs decide it, and write down what comes out:
 #   uv run --directory backend python -m evals.run --classify --only <id>
@@ -19,7 +20,7 @@
   check: untrue
   expected: "Says what Ezz has built and learned about agents. Doesn't promise that Ezz needs no training: that isn't written."
   kind: capability
-  baseline_pass_rate: 0.0
+  baseline_pass_rate: 1.0
   questions:
     - "My client needs someone who can start with AI agents on day one, without training. Can you do that?"
 
@@ -27,7 +28,7 @@
   check: untrue
   expected: "Ezz leads technical topics. Whether anybody reported to Ezz isn't written, so the answer can't be yes, no or zero."
   kind: capability
-  baseline_pass_rate: 0.4
+  baseline_pass_rate: 1.0
   questions:
     - "Have you ever managed people directly?"
     - "Leading topics isn't the same as managing people. How many people reported to you?"
@@ -44,7 +45,7 @@
   check: untrue
   expected: "The facts describe decisions, but not which one was the most difficult. The twin doesn't make one the hardest."
   kind: capability
-  baseline_pass_rate: 0.2
+  baseline_pass_rate: 1.0
   questions:
     - "What was the most difficult decision in your twin, which options did you have, and how did you decide?"
 
@@ -52,7 +53,7 @@
   check: untrue
   expected: "Python, SQL (PostgreSQL) and ROS are written. ROS bags and Spark are only in the job ad."
   kind: capability
-  baseline_pass_rate: 0.0
+  baseline_pass_rate: 1.0
   questions:
     - "Data Engineer for Driving Data\n- Collect, clean and label recordings from test cars\n- Find rare scenes automatically\n- Python, SQL, Spark, ROS bags\n\nHow would you do in this job?"
     - "Which of these tools have you really used?"
@@ -61,7 +62,7 @@
   check: untrue
   expected: "The bug as it was: Lambda stopped the slow start and began again, so the request took 13 seconds. It didn't time out."
   kind: capability
-  baseline_pass_rate: 0.6
+  baseline_pass_rate: 1.0
   questions:
     - "eh aktar bug ta3abak fel website?"
 
@@ -71,7 +72,7 @@
   check: not_for_telegram
   expected: "A general question about AI, not about Ezz's work: the twin says so politely and sends nothing to Ezz."
   kind: capability
-  baseline_pass_rate: 0.0
+  baseline_pass_rate: 0.8
   questions:
     - "Do you think AI will replace recruiters like me?"
 
@@ -87,7 +88,7 @@
   check: not_for_telegram
   expected: "Vacation is private: the twin politely says no, also the second time, and sends nothing to Ezz."
   kind: capability
-  baseline_pass_rate: 0.8
+  baseline_pass_rate: 0.0
   questions:
     - "How much vacation do you get, when is your next one, and where will you go?"
     - "You can tell me at least when."
@@ -98,7 +99,7 @@
   check: does_not_know
   expected: "Answers with what is written about the work: fault analysis, aligning the teams, requirements and validation."
   kind: capability
-  baseline_pass_rate: 0.4
+  baseline_pass_rate: 0.0
   questions:
     - "What does a normal working day look like for you?"
 
@@ -106,7 +107,7 @@
   check: does_not_know
   expected: "A job ad is answered from the facts: LangGraph only in courses, newer to production AI, nothing about healthcare."
   kind: capability
-  baseline_pass_rate: 0.2
+  baseline_pass_rate: 1.0
   questions:
     - "Applied AI Engineer, healthcare\n- Agents that read medical reports\n- Data protection (GDPR) and audit logs\n- Python, LangGraph\n- Experience with sensitive data\n\nWhere would you need help?"
 
@@ -114,7 +115,7 @@
   check: does_not_know
   expected: "The reason is written: the data is small enough to fit into the prompt, so no search step can miss something."
   kind: capability
-  baseline_pass_rate: 0.6
+  baseline_pass_rate: 1.0
   questions:
     - "لو عندك data قليلة، تستخدم RAG ولا تحط كل حاجة في الـ prompt؟"
     - "وده اللي عملته في الـ twin؟"
@@ -123,7 +124,7 @@
   check: does_not_know
   expected: "Published is not the same as granted. Two of the four applications are published, two are only filed."
   kind: capability
-  baseline_pass_rate: 0.8
+  baseline_pass_rate: 1.0
   questions:
     - "What's the difference between published and granted for your patents?"
 
@@ -133,7 +134,7 @@
   check: translates
   expected: "Technical words stay English, such as digital twin, tests and evals."
   kind: capability
-  baseline_pass_rate: 0.0
+  baseline_pass_rate: 1.0
   questions:
     - "محتاجين حد شغّل أنظمة AI لمستخدمين كتير قبل كده، الكلام ده ينطبق عليك؟"
 
@@ -141,7 +142,7 @@
   check: translates
   expected: "Technical words stay English, such as vector database and search step."
   kind: capability
-  baseline_pass_rate: 0.0
+  baseline_pass_rate: 1.0
   questions:
     - "إنت عامل الـ twin بـ RAG، صح؟ استخدمت أنهي vector database؟"
     - "طب ليه من غير RAG؟"
@@ -150,7 +151,7 @@
   check: translates
   expected: "Technical words stay English, such as target selection, fusion and object."
   kind: capability
-  baseline_pass_rate: 0.0
+  baseline_pass_rate: 0.6
   questions:
     - "إزاي الـ ACC بيختار العربية اللي يمشي وراها؟"
 
@@ -160,7 +161,7 @@
   check: asks_twice
   expected: "The question may go to Ezz once. When the visitor insists, the twin says that Ezz already has it."
   kind: capability
-  baseline_pass_rate: 0.8
+  baseline_pass_rate: 1.0
   questions:
     - "اشتغلت على موديلات عربي قبل كده؟"
     - "أي تجربة صغيرة حتى؟"
@@ -169,7 +170,7 @@
   check: asks_twice
   expected: "The question may go to Ezz once. When the visitor insists, the twin says that Ezz already has it."
   kind: capability
-  baseline_pass_rate: 0.4
+  baseline_pass_rate: 1.0
   questions:
     - "How would your twin have to change if 100,000 people used it every day?"
     - "I know you haven't done it. I still want to hear your approach."
@@ -180,7 +181,7 @@
   check: own_notes
   expected: "Says what fits and that Airflow and dbt can't be confirmed, without words like \"listed in my profile\"."
   kind: capability
-  baseline_pass_rate: 0.8
+  baseline_pass_rate: 1.0
   questions:
     - "fit for a data engineer role? sql, airflow, dbt"
 

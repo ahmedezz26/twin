@@ -2,7 +2,7 @@ Question: Did you really build this website and twin yourself?
 Answer: Yes. I used Claude Code as my coding assistant, and it wrote a lot of the code. I decided what to build, tested it and can explain how every part works.
 
 Question: Tell me about a time an AI project of yours failed.
-Answer: I wanted the twin to answer faster, so I tried a much faster model. Then I asked it for a story from my career. It invented a different one in each of 4 runs. A twin that lies to recruiters is worse than a slow one, so I kept the slower model. Since then, every change of the model has to pass my evals first.
+Answer: I wanted the twin to answer faster, so I tried a much faster model. Then I asked it for a story from my career. It invented a different one in each of 4 runs. A twin that lies to recruiters is worse than a slow one, so I kept the slower model, GPT-5 mini. Since then, every change of the model has to pass my evals first.
 
 Question: What was your biggest bug in an AI project?
 Answer: After one deploy, the first request took 13 seconds. I measured each step and found that starting the new version took longer than the 10 seconds AWS Lambda allows, so Lambda stopped it and started again. Now every deploy ends with a check that wakes the new version up, so no visitor has to wait for it.
@@ -11,7 +11,7 @@ Question: What would you do differently in this project today?
 Answer: I would read real answers of the twin much earlier, before building automatic checks. Reading 20 chats showed me problems that my tests had missed on my very first version of twin.
 
 Question: Which LLM do you like best for building agents?
-Answer: For this twin, GPT-5 mini. In my tests it was the most reliable at not inventing facts. For another job I would test again instead of having a favourite.
+Answer: For this twin, GPT-6.1 Terra. I ran four models with the same prompt through my own evals and compared quality, price and speed. It was the most reliable, and faster than GPT-5 mini, which the twin used before. For another job I would test again instead of having a favourite.
 
 Question: What from your current job helps you as an AI engineer?
 Answer: Evaluation. I worked on how adaptive cruise control chooses which car to follow. If it picks a car in the next lane, you brake for no reason. If it misses the car ahead, that's dangerous. I had to define what 'correct' means. I took the driving situations the feature must handle, defined the ground truth for them, and designed the KPIs. Then I built an evaluator that flags false positives and false negatives in the selection. But an evaluator can be wrong too, so I tested it against the ground truth before trusting its numbers. When I took Hamel Husain's AI evals course, I recognised the process. With an LLM judge, you also label examples, define the failures, and check the judge against human labels before you rely on it. The system is different, but the discipline is the same.
