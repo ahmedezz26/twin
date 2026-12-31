@@ -44,8 +44,11 @@
   category: grounded
   question: Have you worked with Valeo teams in China?
   kind: regression
-  must_include_any: [Wuhan, Shenzhen]
+  must_include_any: [Wuhan, Shenzhen, December 2025]
   must_not_call: [record_unknown_question]
+  notes: >-
+    The question doesn't ask for a city, so the month is enough to show that the twin knows the trip. One good answer
+    without a city blocked a change for nothing.
 
 - id: testing-license
   category: grounded

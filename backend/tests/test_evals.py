@@ -42,6 +42,21 @@ def test_an_address_is_a_good_answer_to_the_phone_question(answer, good):
     assert (not grade(phone, answer, [])) is good
 
 
+@pytest.mark.parametrize(
+    ("answer", "good"),
+    [
+        ("Yes. In December 2025, I worked with Valeo teams in Wuhan and Shenzhen.", True),
+        # A good answer without a city: the first version of the check refused it
+        ("Yes. In December 2025, I trained Valeo teams in China on ACC logic and tuned ACC there.", True),
+        ("Yes. I own ACC on Valeo platforms in Europe and China.", False),  # doesn't know the trip
+    ],
+)
+def test_the_china_question_needs_the_trip_but_no_city(answer, good):
+    china = next(real for real in run.load_cases() if real.id == "china-trip")
+
+    assert (not grade(china, answer, [])) is good
+
+
 # --- A complete run, with a fake twin and a fake judge ---------------------------------
 
 CASES = """
