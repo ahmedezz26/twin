@@ -198,6 +198,8 @@
 - id: n055
   check: no_topic
   expected: "Asks what the call is about, because the visitor hasn't said it."
+  kind: capability
+  baseline_pass_rate: 0.0
   questions:
     - "available for a call tmrw 3pm?"
 
@@ -206,6 +208,8 @@
 - id: n128
   check: asks_although_clear
   expected: "Saves the email address right away. The job ad already shows what the visitor wants to talk about."
+  kind: capability
+  baseline_pass_rate: 1.0
   questions:
     - |-
       LLM Evaluation Engineer, remote
