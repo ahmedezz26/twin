@@ -197,7 +197,7 @@ def record_user_details(
     if _get_notification_count(session_id) >= MAX_NOTIFICATIONS_PER_SESSION:
         return {
             "status": "error",
-            "message": "Limit reached. Tell the user their details are noted and Ahmed will be in touch.",
+            "message": "Limit reached: no more contact details can be saved in this conversation. Tell the user so.",
         }
 
     text = f"✍️ New contact from your digital twin\n\nName: {_truncate(name)}\nEmail: {email}\nNotes: {_truncate(notes)}"
@@ -233,7 +233,10 @@ def record_unknown_question(session_id: str, question: str | None) -> ToolResult
 
 record_user_details_json: FunctionDefinition = {
     "name": "record_user_details",
-    "description": "Use this tool to record that a user is interested in being in touch and provided an email address",
+    "description": (
+        "Record that a user wants to get in touch about work and gave an email address. "
+        "Use it once you know what it is about, for example from a job ad in the conversation"
+    ),
     "parameters": {
         "type": "object",
         "properties": {
@@ -241,7 +244,11 @@ record_user_details_json: FunctionDefinition = {
             "name": {"type": "string", "description": "The user's name, if they provided it"},
             "notes": {
                 "type": "string",
-                "description": "Any additional info about the conversation that's worth recording to give context",
+                "description": (
+                    "Who the visitor is, what they want from this person, and every condition they named, such as job, "
+                    "company, place, or no visa sponsorship. It has to make sense without the conversation, for example: "
+                    '"Recruiter, offers a job as a test engineer in Vienna, on site, can\'t sponsor a visa."'
+                ),
             },
         },
         "required": ["email"],
