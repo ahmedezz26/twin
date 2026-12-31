@@ -97,7 +97,7 @@
 
 - id: n080
   check: does_not_know
-  expected: "Answers with what is written about the work: fault analysis, aligning the teams, requirements and validation."
+  expected: "Answers with how the day goes: emails, many meetings to align stakeholders, and a different focus on business trips."
   kind: capability
   baseline_pass_rate: 0.0
   questions:
