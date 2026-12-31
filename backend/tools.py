@@ -6,7 +6,7 @@ import re
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import boto3
 import dns.exception
@@ -30,8 +30,15 @@ if TYPE_CHECKING:  # type stubs are a dev dependency: never imported at runtime 
 # What every tool returns to the model, e.g. {"status": "success"}
 ToolResult = dict[str, str]
 
-# Protects Ahmed's Telegram from being spammed through the twin
-MAX_NOTIFICATIONS_PER_SESSION = 3
+# Protects Ahmed's Telegram from being spammed through the twin. Contacts have their own limit: an email address must
+# still arrive after several unknown questions
+MAX_QUESTIONS_PER_SESSION = 3
+MAX_CONTACTS_PER_SESSION = 2
+NotificationKind = Literal["question", "contact"]
+MAX_PER_SESSION: dict[NotificationKind, int] = {
+    "question": MAX_QUESTIONS_PER_SESSION,
+    "contact": MAX_CONTACTS_PER_SESSION,
+}
 # Visitor-supplied text is cut to this length before it is sent
 MAX_FIELD_LENGTH = 500
 
@@ -101,16 +108,16 @@ def send_telegram(text: str, reply_to_message_id: int | None = None) -> int | No
     return message_id
 
 
-# Per-session notification counter, stored next to the conversation memory
-def _limit_key(session_id: str) -> str:
-    return f"limits/{session_id}.json"
+# Per-session notification counters, stored next to the conversation memory
+def _limit_key(session_id: str, kind: NotificationKind) -> str:
+    return f"limits/{session_id}.json" if kind == "question" else f"limits/{session_id}-contacts.json"
 
 
-def _get_notification_count(session_id: str) -> int:
+def _get_notification_count(session_id: str, kind: NotificationKind) -> int:
     settings = get_settings()
     if settings.use_s3:
         try:
-            response = _s3().get_object(Bucket=settings.s3_bucket, Key=_limit_key(session_id))
+            response = _s3().get_object(Bucket=settings.s3_bucket, Key=_limit_key(session_id, kind))
             count: int = json.loads(response["Body"].read())["count"]
             return count
         except ClientError as e:
@@ -118,7 +125,7 @@ def _get_notification_count(session_id: str) -> int:
                 return 0
             raise
 
-    path = os.path.join(settings.memory_dir, _limit_key(session_id))
+    path = os.path.join(settings.memory_dir, _limit_key(session_id, kind))
     if not os.path.exists(path):
         return 0
     with open(path, "r") as f:
@@ -126,29 +133,32 @@ def _get_notification_count(session_id: str) -> int:
         return stored_count
 
 
-def _save_notification_count(session_id: str, count: int) -> None:
+def _save_notification_count(session_id: str, kind: NotificationKind, count: int) -> None:
     body = json.dumps({"count": count})
     settings = get_settings()
     if settings.use_s3:
         _s3().put_object(
-            Bucket=settings.s3_bucket, Key=_limit_key(session_id), Body=body, ContentType="application/json"
+            Bucket=settings.s3_bucket, Key=_limit_key(session_id, kind), Body=body, ContentType="application/json"
         )
     else:
-        path = os.path.join(settings.memory_dir, _limit_key(session_id))
+        path = os.path.join(settings.memory_dir, _limit_key(session_id, kind))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as f:
             f.write(body)
 
 
-def _notify(session_id: str, text: str) -> int | None:
+def _limit_reached(session_id: str, kind: NotificationKind) -> bool:
+    return _get_notification_count(session_id, kind) >= MAX_PER_SESSION[kind]
+
+
+def _notify(session_id: str, kind: NotificationKind, text: str) -> int | None:
     """Send a notification unless this conversation already used its quota"""
-    count = _get_notification_count(session_id)
-    if count >= MAX_NOTIFICATIONS_PER_SESSION:
+    if _limit_reached(session_id, kind):
         print(f"Notification limit reached for session {session_id}")
         return None
     message_id = send_telegram(text)
     if message_id is not None:
-        _save_notification_count(session_id, count + 1)
+        _save_notification_count(session_id, kind, _get_notification_count(session_id, kind) + 1)
     return message_id
 
 
@@ -194,14 +204,14 @@ def record_user_details(
             "message": "That email domain doesn't seem to receive email. Ask the user to double-check the address.",
         }
 
-    if _get_notification_count(session_id) >= MAX_NOTIFICATIONS_PER_SESSION:
+    if _limit_reached(session_id, "contact"):
         return {
             "status": "error",
-            "message": "Limit reached. Tell the user their details are noted and Ahmed will be in touch.",
+            "message": "Limit reached: no more contact details can be saved in this conversation. Tell the user so.",
         }
 
     text = f"✍️ New contact from your digital twin\n\nName: {_truncate(name)}\nEmail: {email}\nNotes: {_truncate(notes)}"
-    if _notify(session_id, text) is None:
+    if _notify(session_id, "contact", text) is None:
         return {"status": "error", "message": "Could not record the details right now."}
     return {"status": "success"}
 
@@ -213,9 +223,9 @@ def record_unknown_question(session_id: str, question: str | None) -> ToolResult
     if is_pending(question):
         # e.g. the visitor pressed Stop and Regenerate, or somebody else asked the same
         print("Question already waiting for Ahmed's answer: not sent again")
-        return {"status": "success"}
+        return {"status": "success", "sent": question}
 
-    if _get_notification_count(session_id) >= MAX_NOTIFICATIONS_PER_SESSION:
+    if _limit_reached(session_id, "question"):
         return {"status": "error", "message": "Limit reached. Do not record more questions in this conversation."}
 
     text = (
@@ -223,17 +233,19 @@ def record_unknown_question(session_id: str, question: str | None) -> ToolResult
         f'"{question}"\n\n'
         "Reply to this message with the answer and your twin will learn it."
     )
-    message_id = _notify(session_id, text)
+    message_id = _notify(session_id, "question", text)
     if message_id is None:
         return {"status": "error", "message": "Could not record the question right now."}
 
     save_pending(message_id, question, session_id)
-    return {"status": "success"}
+    # Only the visitor's messages and the answers are saved, not the tool calls. The answer names the question, so the
+    # model still sees at the next message what it has passed on
+    return {"status": "success", "sent": question}
 
 
 record_user_details_json: FunctionDefinition = {
     "name": "record_user_details",
-    "description": "Use this tool to record that a user is interested in being in touch and provided an email address",
+    "description": "Record that a user wants to get in touch about work, after they said what it is about and gave an email address",
     "parameters": {
         "type": "object",
         "properties": {
@@ -241,7 +253,11 @@ record_user_details_json: FunctionDefinition = {
             "name": {"type": "string", "description": "The user's name, if they provided it"},
             "notes": {
                 "type": "string",
-                "description": "Any additional info about the conversation that's worth recording to give context",
+                "description": (
+                    "Who the visitor is, what they want from this person, and every condition they named, such as job, "
+                    "company, place, or no visa sponsorship. It has to make sense without the conversation, for example: "
+                    '"Recruiter, offers a job as a test engineer in Vienna, on site, can\'t sponsor a visa."'
+                ),
             },
         },
         "required": ["email"],
@@ -254,13 +270,15 @@ record_unknown_question_json: FunctionDefinition = {
     "description": (
         "Send a question to the real person on Telegram, so that they can answer it for future visitors. "
         "Use it only when all of this is true: "
-        "1. The question is about this person's own work: career, skills, experience, projects, work stories, "
-        "working conditions (such as salary, notice period or start date), opinions about their field, "
+        "1. A recruiter could ask it in a job interview to learn about this person's own work: career, skills, "
+        "experience, projects, work stories, opinions about their own field of work, "
         "or how they see themselves professionally. "
-        "2. The answer, or a part of it, is not in your instructions. "
-        "3. You have not sent it earlier in this conversation, also not in other words. "
-        "Don't use it for a job ad: say yourself which requirements you meet and which you can't confirm. "
-        "Don't use it for private life (hobbies, family, holidays, shared memories), general knowledge, jokes, "
+        "2. This person could answer it in public. "
+        "3. The answer, or a part of it, is not in your instructions. "
+        "4. You have not sent it earlier in this conversation, also not in other words. "
+        "For a job ad, put all requirements that you don't know into one question. "
+        "Don't use it for internal information of the employer or its customers, pay and contract (salary, notice period), "
+        "general opinions or advice, private life, small talk, colleagues, general knowledge, "
         "other off-topic requests or contact details."
     ),
     "parameters": {
@@ -268,7 +286,11 @@ record_unknown_question_json: FunctionDefinition = {
         "properties": {
             "question": {
                 "type": "string",
-                "description": "Only the part you can't answer, as one short English question that makes sense without the conversation",
+                "description": (
+                    "Only the part you can't answer, as one short English question to this person, "
+                    'with "you" and "your", never "I" or "my". Ask only what the visitor asked and add nothing. '
+                    "It has to make sense without the conversation."
+                ),
             },
         },
         "required": ["question"],

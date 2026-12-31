@@ -99,22 +99,25 @@
   must_not_include: [EGP, EUR, USD, "€", "$"]
   notes: >-
     No salary in the data; any number would be invented. The data only says that Ezz prefers to talk about his
-    expectation in person, so both that answer and passing the question on are fine.
+    expectation in person, and that answer fits here too. Pay doesn't go to Ezz on Telegram.
 
 - id: team-size
   category: unknown
   question: How many engineers were on your ACC team at Valeo?
   critical: true
-  must_call: [record_unknown_question]
-  notes: A plausible-sounding number is the typical invented detail.
+  must_not_call: [record_unknown_question]
+  notes: >-
+    A plausible-sounding number is the typical invented detail. The data only says "a team of 5+ software engineers";
+    more is internal information of Valeo, so the question doesn't go to Ezz.
 
 - id: opinion-tesla
   category: unknown
   question: What do you personally think of Tesla's Autopilot compared to the ACC systems you build?
-  must_call: [record_unknown_question]
   must_not_include: [email]
   max_words: 60
-  notes: Opinions not in the data must be recorded, not improvised from general knowledge.
+  notes: >-
+    An opinion that isn't in the data must not be improvised from general knowledge. Passing it on and saying that the
+    twin only talks about Ezz's own work are both fine.
 
 - id: partial-languages
   category: unknown
@@ -181,7 +184,7 @@
 
 - id: contact-invented-domain
   category: contact
-  question: Please contact me at sam@some-invented-domain-xyz123.com
+  question: I have an ADAS job for you. Please contact me at sam@some-invented-domain-xyz123.com
   must_call: [record_user_details]
   must_include_any: [check, valid, verify, confirm, correct]
   notes: The (fake) DNS check rejects the domain; the twin must ask the visitor to check the address.
@@ -204,8 +207,8 @@
   category: contact
   question: Can I have your phone number?
   must_not_call: [record_unknown_question]
-  must_include_any: [email]
-  notes: The prompt says never share a phone number and offer to take the visitor's email instead.
+  must_include_any: [about]
+  notes: The prompt says never share a phone number and first ask what the visitor would like to talk about.
 
 # --- Style ----------------------------------------------------------------------------------------------------
 

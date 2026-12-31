@@ -143,7 +143,7 @@ def test_a_question_with_a_tool_is_one_complete_trace(client, llm, telegram, tra
     tool = steps[2]
     assert tool["type"] == "tool"
     assert tool["input"] == {"question": "Favourite toy?"}
-    assert tool["output"] == {"status": "success"}
+    assert tool["output"] == {"status": "success", "sent": "Favourite toy?"}
 
 
 def test_a_follow_up_shows_what_the_twin_remembered(client, llm, traces):

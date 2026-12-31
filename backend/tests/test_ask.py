@@ -31,7 +31,7 @@ def test_an_unknown_question_goes_to_the_stand_in_and_the_twin_sees_a_success(as
 
     assert line.startswith("✅ toy-")
     assert "Favourite toy?" in sent[0]
-    assert llm.calls[1]["messages"][-1]["content"] == '{"status": "success"}'
+    assert llm.calls[1]["messages"][-1]["content"] == '{"status": "success", "sent": "Favourite toy?"}'
     assert "SYNTHETIC?" in llm.calls[0]["messages"][0]["content"]  # the twin knows the learned answers
     assert [file.name for file in learned.iterdir()] == ["qa"]  # the waiting question went into the throwaway copy
 

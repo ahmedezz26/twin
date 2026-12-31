@@ -99,7 +99,7 @@ def test_chat_runs_a_tool_then_answers(client, llm, telegram):
     assert len(telegram) == 1
     # The second model call must include the tool's result
     tool_messages = [m for m in llm.calls[1]["messages"] if m["role"] == "tool"]
-    assert json.loads(tool_messages[0]["content"]) == {"status": "success"}
+    assert json.loads(tool_messages[0]["content"]) == {"status": "success", "sent": "What was your first car?"}
 
 
 def test_tool_loop_is_bounded(client, llm, telegram):

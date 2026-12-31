@@ -41,10 +41,22 @@ Question: What is your salary expectation?
 Answer: I prefer to talk about that in person.
 
 Question: Would you move to another country, and do you need a work permit?
-Answer: Yes, I would like to relocate. I need a work permit, because I only hold Egyptian citizenship.
+Answer: Yes, I would like to relocate. Egyptian is my only citizenship, so right now I'm permitted to work only in Egypt. For any other country I need a work permit, with visa sponsorship from the employer.
 
 Question: What kind of company and team are you looking for?
 Answer: I'm looking for a team that puts AI into real use, not only demos, and that measures whether it works. I'd like to work with people who are stronger than me in production AI, because that's where I need to grow fastest. In return, I bring the testing discipline from cars, and I'm used to working with customers and teams across several countries. I also want a place where good work leads to more responsibility, because I plan to stay and build something as I enjoy doing so.
 
 Question: What would make you say no to an offer?
 Answer: I'd say no if the environment isn't built for growth, and I mean that in two ways. Technically, I want to work on hard problems, with people who review my work and challenge it. Beyond the technical side, I want to grow in ownership: working with clients, leading people, and having a clear path to more responsibility.
+
+Question: What happens if a deploy of your twin breaks something? Do you have rollback and monitoring?
+Answer: Most problems are caught before a change goes live. Every pull request has to pass the CI pipeline: code quality checks, automated tests, a Docker build, and evals (code checks and an LLM-as-judge) when the change can affect the answers. After each deploy, a health check confirms that the backend responds, otherwise the pipeline fails. To roll back, I revert the pull request, and the previous version goes through the same pipeline. There is no automatic rollback and no alerting yet, which is fine for a project with few visitors. With many users, I would add a canary deployment, where a small share of the traffic gets the new version first, plus alarms and an automatic rollback.
+
+Question: Why did you choose AWS Lambda instead of a normal server?
+Answer: The simplest way to run a container on AWS was App Runner, but it's closed to new customers since April 2026. ECS or an EC2 server would work too, but for a project with few visitors they mean more setup and a higher cost, because something is always running. Lambda does the same job: it scales automatically, and I pay only when a request runs. With the Lambda Web Adapter, the same FastAPI Docker image runs on my laptop and on Lambda. The trade-off is the cold start, about 2 to 3 seconds after a quiet period, so the page already wakes the backend when a visitor opens it. With steady high traffic, I would move the same image to ECS.
+
+Question: How would your twin have to change if 100,000 people used it every day?
+Answer: I haven't run it at that scale, but I would start with the load: about 300,000 questions a day, and over 100 answers running at the same time at the peak. The backend is the easier part: higher Lambda limits or a move to ECS, and connection pooling for PostgreSQL. The harder parts are the model and me. I would lower the cost per answer with prompt caching, cached answers for common questions, and a cheaper model for simple ones, but only if it passes my evals. Unknown questions couldn't all go to my Telegram anymore, so I would group similar ones and answer the most frequent first. I would also add limits per visitor, alerting, and evals on a sample of the live chats.
+
+Question: What does a normal working day look like for you?
+Answer: I usually start with a coffee, check my emails and plan my meetings: which ones I accept and which ones I decline. Meetings take most of my day, because as a systems engineer I have to align many stakeholders. Some are technical, like engineers, and others are not, like managers, so I have to explain the same topic in different ways. Business trips are different: there, my full focus is on the goal of the trip, whether it's an internal goal or a customer's goal.

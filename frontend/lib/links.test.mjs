@@ -44,3 +44,25 @@ test('only http and https become links, and half an address does not', () => {
 test('the shown text starts with the real host, not with a fake one before an @', () => {
     assert.equal(splitLinks('https://github.com@evil.example/x')[0].text, 'evil.example/x');
 });
+
+test('an email address opens the email program', () => {
+    assert.deepEqual(splitLinks('Write to sam.k+jobs@mail.example.com.'), [
+        { text: 'Write to ' },
+        { text: 'sam.k+jobs@mail.example.com', href: 'mailto:sam.k+jobs@mail.example.com' },
+        { text: '.' },
+    ]);
+});
+
+test('an email address next to brackets, Arabic text or a link is found as well', () => {
+    assert.deepEqual(links('(sam@example.com)، https://example.com/x'), ['mailto:sam@example.com', 'https://example.com/x']);
+    assert.deepEqual(links('ابعت على sam@example.com؟'), ['mailto:sam@example.com']);
+});
+
+test('half an email address stays text, and nothing can be added to the email', () => {
+    for (const text of ['sam@', '@example.com', 'sam@example', 'ACC @ Valeo']) assert.deepEqual(links(text), [], text);
+    assert.deepEqual(links('sam@example.com?bcc=eve@evil.example'), ['mailto:sam@example.com', 'mailto:eve@evil.example']);
+});
+
+test('an @ inside a web address does not make it an email address', () => {
+    assert.deepEqual(links('https://example.com/@sam@example.com'), ['https://example.com/@sam@example.com']);
+});

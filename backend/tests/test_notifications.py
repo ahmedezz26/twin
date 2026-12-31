@@ -43,7 +43,8 @@ def any_domain_accepts_mail(monkeypatch):
 def test_unknown_question_notifies_and_saves_pending(telegram):
     result = tools.record_unknown_question("session-1", "What was your first car?")
 
-    assert result == {"status": "success"}
+    # The question comes back, so that the answer names it: only the answer is saved for the next message
+    assert result == {"status": "success", "sent": "What was your first car?"}
     assert len(telegram) == 1
     assert "What was your first car?" in telegram[0]
     # The reply to Telegram message 1001 must be matchable to this question later
@@ -68,17 +69,17 @@ def test_empty_question_sends_nothing(telegram):
 
 
 def test_notification_limit_per_session(telegram):
-    for i in range(tools.MAX_NOTIFICATIONS_PER_SESSION):
+    for i in range(tools.MAX_QUESTIONS_PER_SESSION):
         assert tools.record_unknown_question("session-1", f"question {i}")["status"] == "success"
 
     result = tools.record_unknown_question("session-1", "one too many")
 
     assert result["status"] == "error"
-    assert len(telegram) == tools.MAX_NOTIFICATIONS_PER_SESSION
+    assert len(telegram) == tools.MAX_QUESTIONS_PER_SESSION
 
 
 def test_notification_limit_is_per_session_not_global(telegram):
-    for i in range(tools.MAX_NOTIFICATIONS_PER_SESSION):
+    for i in range(tools.MAX_QUESTIONS_PER_SESSION):
         tools.record_unknown_question("session-1", f"question {i}")
 
     result = tools.record_unknown_question("session-2", "a new visitor")
@@ -90,7 +91,7 @@ def test_failed_telegram_send_does_not_use_up_the_limit(telegram_down):
     result = tools.record_unknown_question("session-1", "What was your first car?")
 
     assert result["status"] == "error"
-    assert tools._get_notification_count("session-1") == 0
+    assert tools._get_notification_count("session-1", "question") == 0
 
 
 # --- The same question again (e.g. a visitor pressed Stop, then Regenerate) ------------
@@ -104,9 +105,10 @@ def test_a_question_still_waiting_for_an_answer_is_not_sent_twice(telegram, agai
 
     result = tools.record_unknown_question("session-2", again)
 
-    assert result == {"status": "success"}  # the visitor hears the same: the question has been passed on
+    assert result["status"] == "success"  # the visitor hears the same: the question has been passed on
+    assert result["sent"] == again.strip()
     assert len(telegram) == 1
-    assert tools._get_notification_count("session-2") == 0
+    assert tools._get_notification_count("session-2", "question") == 0
 
 
 def test_a_different_question_is_still_sent(telegram):
@@ -129,7 +131,7 @@ def test_a_question_that_could_not_be_sent_is_tried_again(telegram_down, monkeyp
     tools.record_unknown_question("session-1", "What was your first car?")
     monkeypatch.setattr(tools, "send_telegram", lambda text, reply_to_message_id=None: 1001)
 
-    assert tools.record_unknown_question("session-1", "What was your first car?") == {"status": "success"}
+    assert tools.record_unknown_question("session-1", "What was your first car?")["status"] == "success"
 
 
 # --- record_user_details ----------------------------------------------------------
@@ -160,13 +162,33 @@ def test_email_domain_without_mail_sends_nothing(telegram, monkeypatch):
     assert telegram == []
 
 
-def test_both_tools_share_the_same_limit(telegram, any_domain_accepts_mail):
-    for i in range(tools.MAX_NOTIFICATIONS_PER_SESSION):
+def test_contact_details_still_arrive_after_too_many_questions(telegram, any_domain_accepts_mail):
+    # A recruiter may ask several unknown things first and make an offer after that: this message must not get lost
+    for i in range(tools.MAX_QUESTIONS_PER_SESSION):
         tools.record_unknown_question("session-1", f"question {i}")
 
     result = tools.record_user_details("session-1", email="recruiter@company.com")
 
+    assert result == {"status": "success"}
+    assert "recruiter@company.com" in telegram[-1]
+
+
+def test_contact_details_do_not_use_up_the_limit_of_the_questions(telegram, any_domain_accepts_mail):
+    tools.record_user_details("session-1", email="recruiter@company.com")
+
+    for i in range(tools.MAX_QUESTIONS_PER_SESSION):
+        assert tools.record_unknown_question("session-1", f"question {i}")["status"] == "success"
+
+
+def test_contact_details_have_their_own_limit(telegram, any_domain_accepts_mail):
+    for i in range(tools.MAX_CONTACTS_PER_SESSION):
+        assert tools.record_user_details("session-1", email=f"recruiter{i}@company.com") == {"status": "success"}
+
+    result = tools.record_user_details("session-1", email="one.too.many@company.com")
+
     assert result["status"] == "error"
+    assert "Limit reached" in result["message"]
+    assert len(telegram) == tools.MAX_CONTACTS_PER_SESSION
 
 
 # --- handle_tool_calls ------------------------------------------------------------
@@ -194,7 +216,7 @@ def test_tool_call_runs_the_tool_and_returns_a_tool_message(telegram):
 
     assert message["role"] == "tool"
     assert message["tool_call_id"] == "call-1"
-    assert result_of(message) == {"status": "success"}
+    assert result_of(message) == {"status": "success", "sent": "Favourite food?"}
 
 
 def test_unknown_tool_returns_an_error_instead_of_crashing():
@@ -229,13 +251,13 @@ def test_notification_limit_is_stored_in_s3_in_production(telegram, settings):
         settings.database_url_param = "/twin/test/database_url"  # required with S3; never read here
         settings.use_s3 = True
 
-        for i in range(tools.MAX_NOTIFICATIONS_PER_SESSION):
+        for i in range(tools.MAX_QUESTIONS_PER_SESSION):
             assert tools.record_unknown_question("session-1", f"question {i}")["status"] == "success"
         result = tools.record_unknown_question("session-1", "one too many")
 
         assert result["status"] == "error"
         stored = json.loads(s3.get_object(Bucket="twin-memory-test", Key="limits/session-1.json")["Body"].read())
-        assert stored == {"count": tools.MAX_NOTIFICATIONS_PER_SESSION}
+        assert stored == {"count": tools.MAX_QUESTIONS_PER_SESSION}
 
 
 def test_custom_tool_call_returns_an_error_instead_of_crashing(telegram):

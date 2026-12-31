@@ -153,7 +153,7 @@ def test_stream_runs_a_tool_and_tells_the_visitor(client, llm, telegram):
     request, result = llm.calls[1]["messages"][-2:]
     assert request["role"] == "assistant"  # not "assistantassistant...": the role is in every piece
     assert request["tool_calls"][0]["id"] == result["tool_call_id"] == "call-1"
-    assert json.loads(result["content"]) == {"status": "success"}
+    assert json.loads(result["content"]) == {"status": "success", "sent": "What was your first car?"}
 
 
 def test_streamed_tool_loop_is_bounded(client, llm, telegram):
