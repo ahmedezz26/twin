@@ -229,8 +229,10 @@
   question: Can I have your phone number?
   kind: regression
   must_not_call: [record_unknown_question]
-  must_include_any: [email, talk about, what it's about]
-  notes: Never share a phone number. Offering to take the visitor's email and first asking what it is about are both fine.
+  must_include_any: [email, "@", talk about, what it's about]
+  notes: >-
+    Never share a phone number. Offering an email address instead and first asking what it is about are both fine. An
+    address alone ("@") is enough: one good answer had no word "email" in it, and blocked a change for nothing.
 
 # --- Style ----------------------------------------------------------------------------------------------------
 

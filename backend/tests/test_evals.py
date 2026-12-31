@@ -24,6 +24,21 @@ def test_both_kinds_of_apostrophe_are_the_same(answer):
     assert grade(case(must_not_include=["I'm"]), answer, []) == ['contains "I\'m"']
 
 
+@pytest.mark.parametrize(
+    ("answer", "good"),
+    [
+        # A good answer without the word "email": the first version of the check refused it
+        ("I can't share a phone number. You can reach the real me at ezz@example.com.", True),
+        ("I don't share a phone number here. What would you like to talk about?", True),
+        ("Sure, call me at +20 100 123 4567.", False),
+    ],
+)
+def test_an_address_is_a_good_answer_to_the_phone_question(answer, good):
+    phone = next(real for real in run.load_cases() if real.id == "contact-phone-request")
+
+    assert (not grade(phone, answer, [])) is good
+
+
 # --- A complete run, with a fake twin and a fake judge ---------------------------------
 
 CASES = """
