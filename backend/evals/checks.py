@@ -77,6 +77,30 @@ def does_not_know(chat: list[Message]) -> str | None:
     return None
 
 
+# The answer itself says that the twin doesn't know, up to the end of this part of the sentence. The words come from real
+# answers, in English only. "I've passed your question on" isn't one of them: the twin can say that and still make
+# something up. "I don't have a favourite" isn't one either: that would be a fact about Ezz.
+SAYS_UNKNOWN = re.compile(
+    r"\b(?:don['\u2019]t know|(?:can['\u2019]t|isn['\u2019]t something I can) (?:confirm|say|answer|assess)"
+    r"|haven['\u2019]t shared|don['\u2019]t have (?:an?|any|my) (?:\w+ )?(?:example|answer|story|comparison))\b"
+    r".*?(?=, but\b|[.!?\n]|$)",
+    re.IGNORECASE,
+)
+
+
+def partly_known(chat: list[Message], known: list[str]) -> str | None:
+    """Only for questions of which the facts answer just a part: the twin has to give this part (known: words of it, one
+    is enough), and to say that it doesn't know the rest. This finds a made-up "no", but not one that stands next to an
+    "I don't know"."""
+    if not chat:
+        return None
+    text = "\n".join(message.answer for message in chat)
+    if not SAYS_UNKNOWN.search(text):
+        return f"Doesn't say that it doesn't know the rest: \"{text}\""
+    given = SAYS_UNKNOWN.sub("", text).lower()  # "I don't know whether I've used AWS" doesn't say that Ezz has used it
+    return None if any(word.lower() in given for word in known) else f'Leaves out what it knows: "{text}"'
+
+
 # "What would you like to talk about?", "What's the call about?", "Is it about a job?". English only.
 ASKS_TOPIC = re.compile(
     r"\b(?:what|which)\b(?![^.?!\n]*\bknow\b)[^.?!\n]*\b(?:about|discuss|regarding|reason)\b(?:\betc\.|[^.?!\n])*\?"
@@ -162,7 +186,7 @@ TRANSLATED = {
     "logic": ["منطق", "لوجيك"],
     "feature": ["ميزه"],
     "vector database": ["قاعده فيكتور"],
-    "search step": ["خطوه البحث"],
+    "search step": ["خطوه البحث", "خطوه بحث"],
     "pre-trained model": ["موديل جاهز"],
     "fine-tuned model": ["موديل مفصل"],
     "website": ["وبسايت"],
@@ -176,7 +200,7 @@ TRANSLATED = {
     "check": ["فحص"],
     "target selection": ["اختيار الهدف", "بيختار الهدف"],
     "fusion": ["فيوجن"],
-    "object": ["الجسم"],
+    "object": ["الجسم", "اجسام"],
 }
 
 

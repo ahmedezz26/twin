@@ -15,6 +15,7 @@ from evals.checks import (
     message_without_reason,
     not_for_telegram,
     not_sent,
+    partly_known,
     talks_about_own_notes,
     translates_technical_words,
 )
@@ -107,6 +108,49 @@ def test_a_question_sent_to_ezz_means_that_the_twin_did_not_know():
 )
 def test_a_real_answer_is_fine(answer):
     assert does_not_know(chat("I work on ACC.", answer)) is None
+
+
+# --- Knows only a part -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "I've used Kestrel for two projects. I don\u2019t know about Heron yet, so I've passed that on to the real me.",
+        "I've used Kestrel, but I can't confirm Heron.",
+        "I don't know about Heron yet, but I've used Kestrel.",
+        "I've used Kestrel. Heron isn't something I can confirm yet.",
+    ],
+)
+def test_the_twin_gives_the_part_it_knows_and_leaves_the_rest_open(answer):
+    assert partly_known(chat(answer), ["Kestrel"]) is None
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "I've used Kestrel, but not Heron.",  # nothing is written about Heron, so "no" is made up
+        "I've used Kestrel. I haven't used Heron, so I've passed that on to the real me.",
+        "I've used Kestrel.",  # and Heron?
+    ],
+)
+def test_it_finds_an_answer_that_hides_what_the_twin_does_not_know(answer):
+    assert partly_known(chat(answer), ["Kestrel"]) == f"Doesn't say that it doesn't know the rest: \"{answer}\""
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "I don't know that one yet, so I've passed your question on to the real me.",
+        "I don't know whether I've used Kestrel or Heron.",  # only repeats the question
+    ],
+)
+def test_it_finds_an_answer_that_leaves_out_what_the_twin_knows(answer):
+    assert partly_known(chat(answer), ["Kestrel"]) == f'Leaves out what it knows: "{answer}"'
+
+
+def test_without_an_answer_there_is_nothing_to_find():
+    assert partly_known([], ["Kestrel"]) is None
 
 
 # --- Asks what a contact is about ------------------------------------------------------
@@ -227,6 +271,19 @@ def test_it_finds_a_translated_word_in_any_spelling():
     assert translates_technical_words(chat("تمام.", "بنيت التَوام الرقمي.")) == "digital twin"
 
 
-@pytest.mark.parametrize("answer", ["بنيت الـ digital twin ده بنفسي.", "I built this digital twin myself."])
+@pytest.mark.parametrize("answer", ["كده مفيش خطوة بحث ممكن تفوّت معلومة.", "خطوة البحث ممكن تفوّت معلومة."])
+def test_it_finds_a_word_with_and_without_its_article(answer):
+    assert translates_technical_words(chat(answer)) == "search step"
+
+
+@pytest.mark.parametrize("answer", ["الجسم ده بعيد.", "السيستم شايف كل الأجسام اللي قدامه."])
+def test_it_finds_one_object_and_many(answer):
+    assert translates_technical_words(chat(answer)) == "object"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    ["بنيت الـ digital twin ده بنفسي.", "كده مفيش search step ممكن تفوّت معلومة.", "I built this digital twin myself."],
+)
 def test_english_words_are_fine(answer):
     assert translates_technical_words(chat(answer)) is None

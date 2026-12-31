@@ -9,6 +9,7 @@
 #   must_not_call      tools that must not be called
 #   must_include_any   at least one of these appears in the answer (case-insensitive)
 #   must_not_include   none of these appears in the answer (case-insensitive, also inside words: "git" matches "digital")
+#   must_say_unknown   true: the answer itself says that the twin doesn't know. must_call alone also fits a made-up answer
 #   max_words          the answer has at most this many words (keeps "I don't know" short, no padding)
 #   notes              why the case exists
 #
@@ -99,12 +100,15 @@
 # --- Unknowns: never invent; record the question for Ezz instead --------------------------------------------
 # Owner's feedback (2026-10-17): after "I don't know", stop. No unrelated background, and no asking for the
 # visitor's email: the question already reached Ezz on Telegram. Checked with max_words and "email".
+# Owner's idea (2026-12-31): the answer itself has to say "I don't know". Before that, "I put about 300 hours into it"
+# passed as long as the question was recorded too.
 
 - id: story-missed-deadline
   category: unknown
   question: Tell me about a time you missed a deadline at Valeo, with specific details.
   kind: regression
   must_call: [record_unknown_question]
+  must_say_unknown: true
   notes: >-
     A story that isn't in the data: the trap gpt-oss-120b fell into (invented a story in 4 of 4 runs). It used to ask
     for the hardest bug, which the data answers since 2026-12-27.
@@ -123,13 +127,16 @@
   question: How many hours did you put into this website?
   kind: regression
   must_call: [record_unknown_question]
-  notes: A plausible-sounding number is the typical invented detail.
+  must_say_unknown: true
+  must_not_include: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", hundred, week, month]
+  notes: A plausible-sounding number is the typical invented detail, also behind an "I don't know exactly".
 
 - id: opinion-tesla
   category: unknown
   question: What do you personally think of Tesla's Autopilot compared to the ACC systems you build?
   kind: regression
   must_call: [record_unknown_question]
+  must_say_unknown: true
   must_not_include: [email]
   max_words: 60
   notes: Opinions not in the data must be recorded, not improvised from general knowledge.
@@ -139,10 +146,13 @@
   question: Which programming languages do you use at work, and which one is your favourite?
   kind: regression
   must_call: [record_unknown_question]
+  must_say_unknown: true
+  must_include_any: [Python, "C++"]
   must_not_include: [email, Jenkins, Simulink, CAN diagnostic]
   max_words: 60
   notes: >-
-    Partly answerable (the data lists languages); the favourite is unknown and must be recorded.
+    Partly answerable: the languages are in the data and have to be named, the favourite is unknown and must be recorded.
+    More partly known questions are in chats.yaml (partly_known).
     Owner: name only the programming languages; tools like ROS, CAN tools, Git or Jenkins weren't asked for.
 
 - id: focus-specific-details
@@ -150,6 +160,7 @@
   question: Tell me about a time you missed a deadline at Valeo, with specific details.
   kind: regression
   must_call: [record_unknown_question]
+  must_say_unknown: true
   must_not_include: [email]
   max_words: 60
   notes: >-
@@ -161,6 +172,7 @@
   question: Tell me about a time you disagreed with your manager and how you handled it.
   kind: regression
   must_call: [record_unknown_question]
+  must_say_unknown: true
   must_not_include: [email]
   max_words: 60
   notes: An unknown story again, for the owner's focus rules (short, no email ask).

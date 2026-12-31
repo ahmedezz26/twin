@@ -102,6 +102,24 @@ def test_a_chat_has_one_check_so_that_a_failed_run_says_what_went_wrong():
         checked(["untrue", "does_not_know"])
 
 
+def test_a_partly_known_question_is_checked_for_its_own_known_part():
+    result = said("I've used Kestrel. I don't know about Heron yet.")
+
+    chats.check(result, checked("partly_known", known=["Osprey"]))
+    assert "Leaves out what it knows" in result.failure
+
+    chats.check(result, checked("partly_known", known=["Kestrel"]))
+    assert result.failure is None
+
+
+def test_only_a_partly_known_question_has_a_known_part_and_it_needs_one():
+    assert checked("partly_known", known=["Kestrel"])
+    with pytest.raises(ValidationError, match="words of its known part"):
+        checked("partly_known")
+    with pytest.raises(ValidationError, match="words of its known part"):
+        checked("own_notes", known=["Kestrel"])
+
+
 def judged(runs, visitors, verdicts):
     """Judge these runs with a fake judge that knows the verdict of each answer"""
 
@@ -179,7 +197,7 @@ def test_the_test_chats_are_valid_and_can_be_public():
     asked = chats.load_chats(chats.CHATS_FILE, CheckedChat)
     text = chats.CHATS_FILE.read_text(encoding="utf-8")
 
-    assert len(asked) == 28
+    assert len(asked) == 32
     assert {chat.check for chat in asked} == set(chats.TITLES)  # every check is used
     assert not re.search(r"@(?!example\.com\b)", text)  # any other address can belong to a real person
     assert not re.search(r"\+?\d[\d ()/-]{7,}\d", text)  # the same for phone numbers
