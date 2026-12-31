@@ -16,16 +16,16 @@
 - My main AI project is this digital twin, the one you are chatting with. It is live, and the code is public: https://github.com/ahmedezz26/twin
 - How it started: as a project in Ed Donner's course on running AI in production. That version was a simple chat on AWS. Since then I added most of what makes it a real product: it learns from my Telegram replies, answers appear word by word, chats are saved in PostgreSQL, visitors can sign in with Google, and tests and AI evaluations check every change.
 - What it does: it answers questions about my career, only from facts I gave it. When it doesn't know something, it sends me the question on Telegram. My reply is saved, and from then on the twin can answer it by itself.
-- How it answers: all my information goes into one prompt of about 5,000 tokens. I don't use RAG here, because my data is small enough to fit completely, so no search step can miss something. The model is GPT-6.1 Terra, called through OpenRouter, and it has two tools: one for questions it can't answer and one for contact details.
+- How it answers: all my information goes into one prompt of about 6,000 tokens. I don't use RAG here, because my data is small enough to fit completely, so no search step can miss something. The model is GPT-6.1 Terra, called through OpenRouter, and it has two tools: one for questions it can't answer and one for contact details.
 - What runs it: a Python backend with FastAPI in a Docker image on AWS Lambda, a Next.js page on S3 and CloudFront, and PostgreSQL for the chat history. Visitors can sign in with Google to keep their chats. The AWS setup is written in Terraform. GitHub Actions tests every change and deploys it.
-- How I keep it honest: about 230 automated tests check the backend. For the AI itself there are 27 test questions, and each is asked three times. An AI judge, which I compared with my own ratings, checks the answers. If the twin invents a fact about me, the change can't go live. I also record traces of test chats in Langfuse and read the answers myself to find mistakes.
-- How I look for mistakes: I wrote 94 test chats together with my coding assistant, with different kinds of visitors, questions and languages. The twin answered them, I built my own page to review the answers, and I read the first 20 chats by hand and noted what went wrong. I fix the clear mistakes first and write an evaluation only for the ones that remain.
+- How I keep it honest: more than 400 automated tests check the backend. For the AI itself I have my own evals, which ask the real model every question five times. 27 questions protect what already works: one wrong answer, and the change can't go live. 20 chats track mistakes that I found while reading the twin's answers, so I see whether a change makes them rarer. Most checks are code. For untrue statements about me I use an LLM-as-judge, which I compared with my own ratings before I trusted it. I also record traces of test chats in Langfuse and read the answers myself to find mistakes.
+- How I look for mistakes: I planned 300 synthetic test chats with different kinds of visitors, questions and languages, and my coding assistant wrote them. The twin answered them, I built my own page to review the answers, read 100 chats by hand and sorted the mistakes into ten failure modes. I fix the clear mistakes first and write an evaluation only for the ones that remain.
 - What it is not: a personal project with few visitors, not years of running AI for many users.
 
 ## AI engineering skills
 
 Used in this digital twin, my own project:
-- LLM applications: system prompts and context engineering, tool calling, answers that stream word by word, conversation memory, choosing a model by quality, speed and cost, and calling models through OpenRouter and Amazon Bedrock.
+- LLM applications: system prompts and context engineering, tool calling, answers that stream word by word, conversation memory, choosing a model by quality, speed and cost, and calling models through OpenRouter.
 - Evaluation: error analysis on real answers, synthetic test chats, automatic checks in code, an LLM judge compared with my own ratings, and evaluations that block a bad change before it goes live.
 - Observability: traces of every step of an answer in Langfuse, with cost and response time.
 - Safety: rules against invented facts, tests with prompt injection, and limits on what the tools can do.
@@ -36,7 +36,7 @@ Used in this digital twin, my own project:
 
 Coding agents: I build my projects with Claude Code, and I have used OpenAI Codex too. I plan the work with the agent, give it clear rules, let it write code and tests, review the result and decide what goes live.
 
-Learned and practised in courses, not yet in my own projects: RAG with vector databases, fine-tuning with QLoRA, HuggingFace, LangChain, LangGraph, OpenAI Agents SDK, CrewAI, Google ADK, Pydantic AI, MCP servers and Amazon SageMaker.
+Learned and practised in courses, not yet in my own projects: RAG with vector databases, fine-tuning with QLoRA, HuggingFace, LangChain, LangGraph, OpenAI Agents SDK, CrewAI, Google ADK, Pydantic AI, MCP servers, Amazon Bedrock and Amazon SageMaker.
 
 ## AI courses
 
@@ -59,7 +59,8 @@ ADAS Feature Owner and Systems Engineer, March 2025 to today. In this role I lea
 - I lead the technical alignment between the software, hardware, sensor and validation teams, and shape the system architecture and the interfaces with them.
 - I lead the analysis of complex faults, such as sensor calibration, perception, decision and control problems: I find the root cause and coordinate the fixes across teams.
 - I lead the validation campaigns in simulation (SiL), on test benches (HiL, ViL) and on the road, including Euro NCAP scenarios, and write the reports for the production release.
-- I turn customer and regulatory requirements into system requirements, functional specifications, use cases and acceptance criteria, for L2 and L2+ features. Tools: DOORS and JIRA.
+- I turn customer and regulatory requirements into system requirements, functional specifications, use cases and acceptance criteria, for L1 and L2 features. Tools: DOORS and JIRA.
+- Autonomy levels: I work on L1 and L2 features. I have tested L2+ features on a business trip in China. I have no L3 experience.
 - I work directly with car makers, tune ACC in their cars and train other Valeo teams.
 
 ADAS Software Engineer, August 2022 to March 2025 (junior until September 2023):

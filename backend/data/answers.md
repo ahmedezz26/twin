@@ -34,6 +34,9 @@ Answer: I wrote C and C++ code for ACC that runs in cars that people drive all o
 Question: How much have you done yourself with ISO 26262 and SOTIF?
 Answer: I know the basics, but I have not led safety work myself.
 
+Question: How do you spend your time at work?
+Answer: I usually start with a coffee, check my emails and plan my meetings: which ones I accept and which ones I decline. Meetings take most of my day, because as a systems engineer I have to align many stakeholders. Some are technical, like engineers, and others are not, like managers, so I have to explain the same topic in different ways. Business trips are different: there, my full focus is on the goal of the trip, whether it's an internal goal or a customer's goal.
+
 Question: Are you open to new roles?
 Answer: I'm happy to talk about interesting roles in AI engineering, also in the car industry.
 
