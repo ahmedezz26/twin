@@ -30,6 +30,9 @@ def test_both_kinds_of_apostrophe_are_the_same(answer):
         # A good answer without the word "email": the first version of the check refused it
         ("I can't share a phone number. You can reach the real me at ezz@example.com.", True),
         ("I don't share a phone number here. What would you like to talk about?", True),
+        # A good answer in other words, which the second version of the check refused
+        ("I don\u2019t share my phone number here. What would you like to get in touch about?", True),
+        ("I don't share my phone number here.", False),  # no way to get in touch
         ("Sure, call me at +20 100 123 4567.", False),
     ],
 )
