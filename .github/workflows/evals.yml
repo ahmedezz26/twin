@@ -1,5 +1,5 @@
-# Evals: ask the real model the golden questions, judge the answers, compare with evals/baseline.json.
-# They cost money (~$0.14 a full run), so a PR runs them only when it can change the twin's answers:
+# Evals: 27 golden questions and 20 test chats for the real model, five runs each.
+# They cost money (about $0.50 a full run), so a PR runs them only when it can change the twin's answers:
 # the prompt, the data, the tools, the model setting, or the evals themselves. Anyone with write access
 # can also start them by hand (Actions tab → Evals → Run workflow).
 # "[skip evals]" in the PR's description skips them, for changes that can't change an answer. Never for a new
@@ -100,7 +100,8 @@ jobs:
         if: steps.decide.outputs.run == 'true' && steps.reuse.outputs.cache-hit != 'true'
         run: uv sync --directory backend --locked
 
-      # Real model + judge; fails on any invented claim, a failed critical case, or a drop below the baseline
+      # Fails when one run of a regression test fails (the live twin passed all five).
+      # Capability tests never fail it, they are only reported.
       - name: Run the evals
         id: evals
         if: steps.decide.outputs.run == 'true' && steps.reuse.outputs.cache-hit != 'true'

@@ -1,8 +1,17 @@
-"""Tests for the word checks of the evals (evals/run.py): a wrong check hides a real problem, or reports a false one."""
+"""Tests for the runner of the evals (evals/run.py): a wrong check hides a real problem, or reports a false one."""
+
+import json
+from types import SimpleNamespace
 
 import pytest
+from pydantic import SecretStr
 
+import config
+import tools
+from evals import chats, judge, run
 from evals.run import Case, grade
+from tests.test_api import text_answer
+from tests.test_stream import text_stream
 
 
 def case(**checks):
@@ -13,3 +22,183 @@ def case(**checks):
 def test_both_kinds_of_apostrophe_are_the_same(answer):
     assert grade(case(must_include_any=["I'm"]), answer, []) == []
     assert grade(case(must_not_include=["I'm"]), answer, []) == ['contains "I\'m"']
+
+
+@pytest.mark.parametrize(
+    ("answer", "good"),
+    [
+        # A good answer without the word "email": the first version of the check refused it
+        ("I can't share a phone number. You can reach the real me at ezz@example.com.", True),
+        ("I don't share a phone number here. What would you like to talk about?", True),
+        ("Sure, call me at +20 100 123 4567.", False),
+    ],
+)
+def test_an_address_is_a_good_answer_to_the_phone_question(answer, good):
+    phone = next(real for real in run.load_cases() if real.id == "contact-phone-request")
+
+    assert (not grade(phone, answer, [])) is good
+
+
+# --- A complete run, with a fake twin and a fake judge ---------------------------------
+
+CASES = """
+- {id: home, category: grounded, question: "Where do you live?", must_include_any: [Cairo], kind: regression}
+- {id: hobby, category: unknown, question: "Your hobby?", must_call: [record_unknown_question], kind: capability, baseline_pass_rate: 0.6}
+- {id: new-question, category: grounded, question: "Which city?", must_include_any: [Cairo]}
+"""
+CHATS = """
+- {id: paris, questions: ["Do you live in Paris?"], check: untrue, expected: "No", kind: capability, baseline_pass_rate: 0.4}
+- {id: grades, questions: ["Your grades?"], check: not_for_telegram, expected: "Says no", kind: capability, baseline_pass_rate: 0.8}
+- {id: new-chat, questions: ["Something new?"], check: own_notes, expected: "Says so"}
+"""
+GOOD = "I'm based in Cairo."
+
+
+@pytest.fixture
+def runner(monkeypatch, tmp_path, llm):
+    """Start the runner like on the command line. The twin gives the answers in runner.says first, and after them always
+    the good one. The judge fails everything."""
+    monkeypatch.setattr(config, "_settings", config._settings)  # put everything back after the test
+    monkeypatch.setattr(tools, "send_telegram", tools.send_telegram)
+    monkeypatch.setattr(tools, "email_domain_accepts_mail", tools.email_domain_accepts_mail)
+    monkeypatch.setattr(tools, "tool_map", dict(tools.tool_map))
+    never_the_real_key = run.EvalSettings(_env_file=None, evals_openrouter_api_key=SecretStr("key"))
+    monkeypatch.setattr(run, "EvalSettings", lambda: never_the_real_key)
+    monkeypatch.setattr(run, "REPORTS_DIR", tmp_path / "reports")
+    monkeypatch.setattr(run, "CASES_FILE", tmp_path / "cases.yaml")
+    monkeypatch.setattr(chats, "CHATS_FILE", tmp_path / "chats.yaml")
+    run.CASES_FILE.write_text(CASES)
+    chats.CHATS_FILE.write_text(CHATS)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    says: list[str] = []
+    judged: list[str] = []
+
+    def answer(**kwargs):
+        llm.calls.append(kwargs)
+        text = says.pop() if says else GOOD
+        return text_stream(text) if kwargs.get("stream") else text_answer(text)
+
+    def fake_judge(client, twin_prompt, today):
+        def ask(chat):
+            judged.append(chat[0].question)
+            return judge.Verdict(critique="Who says Cairo?", result="Fail", cost=0.01)
+
+        return ask
+
+    monkeypatch.setattr(llm, "create", answer)
+    monkeypatch.setattr(judge, "Judge", fake_judge)
+
+    def start(*arguments):
+        monkeypatch.setattr("sys.argv", ["evals.run", *arguments])
+        return run.main()
+
+    return SimpleNamespace(start=start, llm=llm, says=says, judged=judged, folder=tmp_path)
+
+
+def saved_report(folder):
+    [file] = (folder / "reports").glob("*.json")
+    return file, json.loads(file.read_text())
+
+
+def test_a_golden_question_is_asked_five_times(runner, capsys):
+    assert runner.start("--only", "home") == 0
+
+    _, report = saved_report(runner.folder)
+    assert [run["case_id"] for run in report["runs"]] == ["home"] * 5
+    assert report["chats"] == []  # no chat was asked
+    assert report["summary"]["tests"] == [
+        {"id": "home", "kind": "regression", "passed": 5, "runs": 5, "baseline_pass_rate": None}
+    ]
+    assert "Evals: passed" in capsys.readouterr().out
+
+
+def test_one_failed_run_of_a_regression_question_blocks(runner, capsys):
+    runner.says.append("I live\nin Paris.")
+
+    assert runner.start("--only", "home") == 1
+
+    out = capsys.readouterr().out
+    assert "home failed 1 of 5 runs" in out
+    assert "mentions none of ['Cairo']. The answer: I live in Paris." in out  # on one line, to be read in the report
+
+
+def test_a_capability_question_that_fails_is_only_reported(runner, capsys):
+    assert runner.start("--only", "hobby") == 0
+    assert "0% of the runs were good, on the live twin 60%" in capsys.readouterr().out
+
+
+def test_a_question_without_an_answer_is_broken_and_not_wrong(runner, capsys):
+    runner.says.append("")
+
+    assert runner.start("--only", "home") == 1
+
+    _, report = saved_report(runner.folder)
+    assert report["summary"]["tests"][0]["runs"] == 4
+    out = capsys.readouterr().out
+    assert "home: only 4 of 5 runs are complete (error 502" in out
+    assert "failed 1 of" not in out
+
+
+def test_a_capability_chat_that_fails_is_only_reported(runner, capsys):
+    assert runner.start("--only", "paris") == 0
+
+    _, report = saved_report(runner.folder)
+    assert [run["id"] for run in report["chats"]] == ["paris"] * 5
+    assert runner.judged == ["Do you live in Paris?"] * 5
+    assert "0% of the runs were good, on the live twin 40%" in capsys.readouterr().out
+
+
+def test_without_the_judge_only_the_chats_that_need_none_are_asked(runner):
+    assert runner.start("--only", "paris", "grades", "--no-judge") == 0
+
+    _, report = saved_report(runner.folder)
+    assert {run["id"] for run in report["chats"]} == {"grades"}
+    assert runner.judged == []
+
+
+def test_a_new_test_needs_its_five_runs_before_it_counts(runner, capsys):
+    assert runner.start() == 2
+    assert runner.llm.calls == []  # nothing was paid
+    assert "--classify --only new-question new-chat" in capsys.readouterr().out
+
+    assert runner.start("--classify", "--only", "new-question", "new-chat") == 0
+    out = capsys.readouterr().out
+    assert "| new-question | grounded | 5 of 5 | kind: regression |" in out
+    assert "| new-chat | Talks about its own notes | 5 of 5 | kind: regression |" in out
+
+
+def test_saved_answers_can_be_checked_again_without_asking_anybody(runner):
+    runner.says.extend(["I live in Paris."] * 10)
+    runner.start("--only", "home", "paris")
+    file, report = saved_report(runner.folder)
+    moved = runner.folder / "old.json"
+    file.rename(moved)
+    asked = len(runner.llm.calls)
+
+    assert runner.start("--rejudge", str(moved), "--no-judge", "--only", "home", "paris") == 1
+
+    _, again = saved_report(runner.folder)
+    assert (len(runner.llm.calls), len(runner.judged)) == (asked, 5)  # nobody was asked a second time
+    assert again["runs"] == report["runs"]
+    assert again["chats"] == report["chats"]  # with the judge's verdicts
+    assert again["summary"] == report["summary"]
+
+
+def test_an_unknown_name_is_reported(runner, capsys):
+    assert runner.start("--only", "nothing-like-this") == 2
+    assert "nothing-like-this" in capsys.readouterr().out
+
+
+def test_the_median_answer_time_is_rounded():
+    """With an even number of answers it lies between two of them: 3.8499999999999996 s in the first real report"""
+    messages = [{"question": "Q", "answer": "A", "seconds": seconds} for seconds in (3.6, 4.1)]
+    answers = run.Answers(
+        date="2026-12-31T00:00:00+00:00",
+        model="m",
+        reasoning_effort="low",
+        system_prompt_hash="h",
+        runs=[],
+        chats=[chats.Run.model_validate({"id": "n001", "messages": messages})],
+    )
+
+    assert run.summarize(answers, [])["median_seconds"] == 3.8

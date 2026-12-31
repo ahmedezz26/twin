@@ -1,11 +1,12 @@
 """Tests for the runner of the test questions (evals/ask.py): it must never reach Ezz's phone or the live data."""
 
 import pytest
-from pydantic import SecretStr, ValidationError
+from pydantic import SecretStr
 
 import config
 import tools
 from evals import ask, run
+from evals.chats import Chat, load_chats
 from tests.test_stream import text_stream, tool_stream
 
 
@@ -27,7 +28,7 @@ def test_an_unknown_question_goes_to_the_stand_in_and_the_twin_sees_a_success(as
     sent, learned = asking
     llm.answers = [tool_stream("record_unknown_question", {"question": "Favourite toy?"}), text_stream("Passed on.")]
 
-    [line] = ask.ask(ask.Chat(id="toy", questions=["What is your favourite toy?"]))
+    [line] = ask.ask(Chat(id="toy", questions=["What is your favourite toy?"]))
 
     assert line.startswith("✅ toy-")
     assert "Favourite toy?" in sent[0]
@@ -39,7 +40,7 @@ def test_an_unknown_question_goes_to_the_stand_in_and_the_twin_sees_a_success(as
 def test_the_questions_of_a_chat_belong_together(asking, llm):
     llm.answers = [text_stream("In France."), text_stream("Tests.")]
 
-    ask.ask(ask.Chat(id="follow-up", questions=["Where?", "What?"]))
+    ask.ask(Chat(id="follow-up", questions=["Where?", "What?"]))
 
     assert [message["content"] for message in llm.calls[1]["messages"][1:-1]] == ["Where?", "In France.", "What?"]
 
@@ -47,7 +48,7 @@ def test_the_questions_of_a_chat_belong_together(asking, llm):
 def test_a_failed_answer_is_reported(asking, llm):
     llm.answers = [text_stream()]
 
-    [line] = ask.ask(ask.Chat(id="empty", questions=["Where?"]))
+    [line] = ask.ask(Chat(id="empty", questions=["Where?"]))
 
     assert line.startswith("❌")
 
@@ -61,13 +62,6 @@ def test_nothing_starts_before_everything_is_there(monkeypatch, tmp_path):
     assert len(ask.missing(nothing)) == 3
 
 
-def test_the_question_files_are_valid(tmp_path):
+def test_the_question_files_are_valid():
     for file in (run.EVALS_DIR / "questions").glob("*.yaml"):
-        assert ask.load_chats(file)
-
-    double = tmp_path / "double.yaml"
-    double.write_text("- {id: a, questions: [Hi]}\n- {id: a, questions: [Hi]}")
-    with pytest.raises(SystemExit, match="Duplicate"):
-        ask.load_chats(double)
-    with pytest.raises(ValidationError):
-        ask.Chat(id="../x", questions=["Hi"])
+        assert load_chats(file, Chat)
