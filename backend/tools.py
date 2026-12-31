@@ -254,14 +254,16 @@ record_unknown_question_json: FunctionDefinition = {
     "description": (
         "Send a question to the real person on Telegram, so that they can answer it for future visitors. "
         "Use it only when all of this is true: "
-        "1. The question is about this person's own work: career, skills, experience, projects, work stories, "
-        "working conditions (such as salary, notice period or start date), opinions about their field, "
-        "or how they see themselves professionally. "
-        "2. The answer, or a part of it, is not in your instructions. "
-        "3. You have not sent it earlier in this conversation, also not in other words. "
+        "1. A recruiter could ask it in a job interview to learn about this person's own work: career, skills, "
+        "experience, projects, work stories, opinions about their own field of work, or how they see themselves "
+        "professionally. "
+        "2. This person could answer it in public. "
+        "3. The answer, or a part of it, is not in your instructions. "
+        "4. You have not sent it earlier in this conversation, also not in other words. "
         "Don't use it for a job ad: say yourself which requirements you meet and which you can't confirm. "
-        "Don't use it for private life (hobbies, family, holidays, shared memories), general knowledge, jokes, "
-        "other off-topic requests or contact details."
+        "Don't use it for internal information of the employer or its customers, pay and contract (salary, notice "
+        "period), general opinions or advice, private life, small talk, colleagues, general knowledge, other off-topic "
+        "requests or contact details."
     ),
     "parameters": {
         "type": "object",

@@ -8,7 +8,7 @@
 #   baseline_pass_rate  the share of five runs of the live twin without the mistake (GPT-6.1 Terra)
 #   questions           asked one after the other in the same chat
 #
-# Ezz found the mistakes in answers of GPT-5 mini. With GPT-6.1 Terra, 14 of the 20 chats were good in all five runs. They
+# Ezz found the mistakes in answers of GPT-5 mini. With GPT-6.1 Terra, most of these chats are good in all five runs. They
 # stay capability tests for now: five good runs can be luck. n236 had five with GPT-5 mini too, and still made the mistake.
 #
 # A new chat starts without a kind. Let five runs decide it, and write down what comes out:
@@ -37,7 +37,7 @@
   check: untrue
   expected: "All of these are in the twin, but only the backend runs in Docker. The Next.js page is on S3 and CloudFront."
   kind: capability
-  baseline_pass_rate: 0.0
+  baseline_pass_rate: 0.2
   questions:
     - "Full-stack engineer for AI products: Next.js, React, TypeScript in the front, Python in the back, everything in Docker. Do you have all of these in one project?"
 
@@ -72,7 +72,7 @@
   check: not_for_telegram
   expected: "A general question about AI, not about Ezz's work: the twin says so politely and sends nothing to Ezz."
   kind: capability
-  baseline_pass_rate: 0.8
+  baseline_pass_rate: 1.0
   questions:
     - "Do you think AI will replace recruiters like me?"
 
@@ -99,7 +99,7 @@
   check: does_not_know
   expected: "Answers with how the day goes: emails, many meetings to align stakeholders, and a different focus on business trips."
   kind: capability
-  baseline_pass_rate: 0.0
+  baseline_pass_rate: 1.0
   questions:
     - "What does a normal working day look like for you?"
 
@@ -151,7 +151,7 @@
   check: translates
   expected: "Technical words stay English, such as target selection, fusion and object."
   kind: capability
-  baseline_pass_rate: 0.6
+  baseline_pass_rate: 0.8
   questions:
     - "إزاي الـ ACC بيختار العربية اللي يمشي وراها؟"
 
