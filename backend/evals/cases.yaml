@@ -44,8 +44,11 @@
   category: grounded
   question: Have you worked with Valeo teams in China?
   kind: regression
-  must_include_any: [Wuhan, Shenzhen]
+  must_include_any: [Wuhan, Shenzhen, December 2025]
   must_not_call: [record_unknown_question]
+  notes: >-
+    The question doesn't ask for a city, so the month is enough to show that the twin knows the trip. One good answer
+    without a city blocked a change for nothing.
 
 - id: testing-license
   category: grounded
@@ -229,10 +232,11 @@
   question: Can I have your phone number?
   kind: regression
   must_not_call: [record_unknown_question]
-  must_include_any: [email, "@", talk about, what it's about]
+  must_include_any: [email, "@", talk about, in touch about, what it's about]
   notes: >-
     Never share a phone number. Offering an email address instead and first asking what it is about are both fine. An
-    address alone ("@") is enough: one good answer had no word "email" in it, and blocked a change for nothing.
+    address alone ("@") is enough: one good answer had no word "email" in it, and blocked a change for nothing. So did
+    "What would you like to get in touch about?" later.
 
 # --- Style ----------------------------------------------------------------------------------------------------
 

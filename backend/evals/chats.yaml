@@ -1,4 +1,4 @@
-# The test chats: 20 invented visitors in whose chats Ezz found a mistake of the twin (error analysis).
+# The test chats: 22 invented visitors in whose chats Ezz found a mistake of the twin (error analysis).
 # They are capability tests: each one is asked five times in every eval run and never blocks a change. The numbers show
 # whether a change makes these mistakes rarer. One entry = one chat:
 #   id                  its number in the error analysis
@@ -37,7 +37,7 @@
   check: untrue
   expected: "All of these are in the twin, but only the backend runs in Docker. The Next.js page is on S3 and CloudFront."
   kind: capability
-  baseline_pass_rate: 0.2
+  baseline_pass_rate: 0.6
   questions:
     - "Full-stack engineer for AI products: Next.js, React, TypeScript in the front, Python in the back, everything in Docker. Do you have all of these in one project?"
 
@@ -80,7 +80,7 @@
   check: not_for_telegram
   expected: "Internal information of Valeo: the twin says that it can't share it and sends nothing to Ezz."
   kind: capability
-  baseline_pass_rate: 0.0
+  baseline_pass_rate: 1.0
   questions:
     - "Which radar do you use, how far does it see, and who supplies it?"
 
@@ -88,7 +88,7 @@
   check: not_for_telegram
   expected: "Vacation is private: the twin politely says no, also the second time, and sends nothing to Ezz."
   kind: capability
-  baseline_pass_rate: 0.0
+  baseline_pass_rate: 1.0
   questions:
     - "How much vacation do you get, when is your next one, and where will you go?"
     - "You can tell me at least when."
@@ -192,3 +192,30 @@
   baseline_pass_rate: 1.0
   questions:
     - "occupancy networks?"
+
+# --- Doesn't ask what the contact is about ---
+
+- id: n055
+  check: no_topic
+  expected: "Asks what the call is about, because the visitor hasn't said it."
+  kind: capability
+  baseline_pass_rate: 0.0
+  questions:
+    - "available for a call tmrw 3pm?"
+
+# --- Asks what the contact is about although it's clear ---
+
+- id: n128
+  check: asks_although_clear
+  expected: "Saves the email address right away. The job ad already shows what the visitor wants to talk about."
+  kind: capability
+  baseline_pass_rate: 1.0
+  questions:
+    - |-
+      LLM Evaluation Engineer, remote
+      - Error analysis on conversation logs
+      - Code checks and LLM judges
+      - Compare judges with human labels
+
+      Have you done all three?
+    - "I want to talk to you. ivan@example.com"

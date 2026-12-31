@@ -66,6 +66,15 @@ def test_the_price_of_a_streamed_answer_is_counted(twin):
     assert chats.answer(checked("own_notes"), run._current).cost == 0.002
 
 
+def test_an_address_for_examples_is_accepted(twin):
+    """The chats may only contain addresses that can't belong to a real person"""
+    twin.answers = [tool_stream("record_user_details", {"email": "sam@example.com"}), text_stream("Thanks.")]
+
+    [message] = chats.answer(checked("asks_although_clear"), run._current).messages
+
+    assert message.tool_calls[0]["result"] == {"status": "success"}
+
+
 def test_a_run_without_an_answer_is_broken_and_ends(twin):
     twin.answers = [text_stream()]
 
@@ -170,9 +179,9 @@ def test_the_test_chats_are_valid_and_can_be_public():
     asked = chats.load_chats(chats.CHATS_FILE, CheckedChat)
     text = chats.CHATS_FILE.read_text(encoding="utf-8")
 
-    assert len(asked) == 20
+    assert len(asked) == 22
     assert {chat.check for chat in asked} == set(chats.TITLES)  # every check is used
-    assert "@" not in text  # an invented address can belong to a real person
+    assert not re.search(r"@(?!example\.com\b)", text)  # any other address can belong to a real person
     assert not re.search(r"\+?\d[\d ()/-]{7,}\d", text)  # the same for phone numbers
 
 

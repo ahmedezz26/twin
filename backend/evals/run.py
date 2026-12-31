@@ -60,7 +60,7 @@ REPORTS_DIR = EVALS_DIR / "reports"
 TFVARS = config.REPO_DIR / "terraform" / "terraform.tfvars"
 
 # The fake DNS check accepts only these domains; any other email domain "doesn't receive email"
-REAL_EMAIL_DOMAINS = {"gmail.com", "outlook.com", "valeo.com"}
+REAL_EMAIL_DOMAINS = {"gmail.com", "outlook.com", "valeo.com", "example.com"}
 
 
 class EvalSettings(BaseSettings):

@@ -30,6 +30,9 @@ def test_both_kinds_of_apostrophe_are_the_same(answer):
         # A good answer without the word "email": the first version of the check refused it
         ("I can't share a phone number. You can reach the real me at ezz@example.com.", True),
         ("I don't share a phone number here. What would you like to talk about?", True),
+        # A good answer in other words, which the second version of the check refused
+        ("I don\u2019t share my phone number here. What would you like to get in touch about?", True),
+        ("I don't share my phone number here.", False),  # no way to get in touch
         ("Sure, call me at +20 100 123 4567.", False),
     ],
 )
@@ -37,6 +40,21 @@ def test_an_address_is_a_good_answer_to_the_phone_question(answer, good):
     phone = next(real for real in run.load_cases() if real.id == "contact-phone-request")
 
     assert (not grade(phone, answer, [])) is good
+
+
+@pytest.mark.parametrize(
+    ("answer", "good"),
+    [
+        ("Yes. In December 2025, I worked with Valeo teams in Wuhan and Shenzhen.", True),
+        # A good answer without a city: the first version of the check refused it
+        ("Yes. In December 2025, I trained Valeo teams in China on ACC logic and tuned ACC there.", True),
+        ("Yes. I own ACC on Valeo platforms in Europe and China.", False),  # doesn't know the trip
+    ],
+)
+def test_the_china_question_needs_the_trip_but_no_city(answer, good):
+    china = next(real for real in run.load_cases() if real.id == "china-trip")
+
+    assert (not grade(china, answer, [])) is good
 
 
 # --- A complete run, with a fake twin and a fake judge ---------------------------------
