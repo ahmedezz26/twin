@@ -37,7 +37,7 @@ The whole stack runs on AWS, is defined in Terraform, and is deployed through Gi
 - **Sign in with Google (optional).** Signed-in visitors get a sidebar with their past chats, which they can reopen, continue and delete. Everyone else can chat without an account.
 - **Limited retention.** A chat is deleted about 30 days after its last message, and the page says so.
 - **Infrastructure as code.** Every environment (`dev`, `test`, `prod`) is fully reproducible with Terraform and isolated by workspace.
-- **Behaviour evals.** Ezz read 100 test chats by hand and named what goes wrong. Every pull request that can change the answers asks the real model again, five times each: 31 regression tests show that what works keeps working, and one failed run blocks the pull request. 24 capability tests, all on chats with a mistake, show whether the known mistakes get rarer. The answers are checked with code and an LLM judge.
+- **Behaviour evals.** Ezz read 100 test chats by hand and named what goes wrong. Every pull request that can change the answers asks the real model again, five times each: 35 regression tests show that what works keeps working, and one failed run blocks the pull request. 24 capability tests, all on chats with a mistake, show whether the known mistakes get rarer. The answers are checked with code and an LLM judge.
 - **CI/CD.** Every pull request runs linting, strict type checks, tests, a frontend build, Terraform validation and a Docker build that starts the backend and checks its health. `main` accepts only pull requests with all checks green, and each merge deploys automatically: it updates the database's tables, puts the new version live and checks that it answers. Environments can be deployed or destroyed from the GitHub Actions UI.
 
 ---
@@ -84,7 +84,7 @@ flowchart LR
 | AWS services | Lambda, API Gateway, CloudFront, S3, SSM Parameter Store, IAM |
 | CI/CD | GitHub Actions: checks on every pull request, deploy after merge with OIDC (no long-lived AWS keys) |
 | Code quality | Ruff (lint + format), mypy (strict), pytest, pre-commit hooks, ESLint |
-| Evals | 31 regression tests (pass^k) and 24 capability tests (pass@k), made of golden questions and chats with known mistakes, checks in code, Claude Sonnet 5.6 as a judge that was measured against Ezz's own marks |
+| Evals | 35 regression tests (pass^k) and 24 capability tests (pass@k), made of golden questions and chats with known mistakes, checks in code, Claude Sonnet 5.6 as a judge that was measured against Ezz's own marks |
 | Notifications | Telegram Bot API (outgoing messages + incoming webhook) |
 | Tooling | `uv` (Python), Docker (backend image), Node.js 24 |
 
@@ -347,10 +347,10 @@ The model varies its answers, so every test is asked five times. There are two k
 
 | Kind | Tests | What they show | In a pull request |
 |---|---|---|---|
-| Regression | 27 golden questions (`cases.yaml`), checked by words and tool calls, and 4 tests on chats (`chats.yaml`) whose mistake is fixed | What works keeps working | One failed run blocks (pass^5) |
+| Regression | 27 golden questions (`cases.yaml`), checked by words and tool calls, and 8 tests on chats (`chats.yaml`): 4 whose mistake is fixed, and 4 questions of which the twin knows only a part | What works keeps working | One failed run blocks (pass^5) |
 | Capability | 24 tests on 22 chats (`chats.yaml`) with invented visitors, in which Ezz found a mistake | Whether the known mistakes get rarer | Never blocks. The report shows pass@1, pass@3 and pass@5 next to the live twin |
 
-Runs of the live twin decided the kind of a test: a regression test needs only good ones. The chats come from the error analysis, in which Ezz read test chats by hand and named what goes wrong. Each test looks for one failure mode. Code finds a question to Ezz that isn't for Telegram or that is missing there, an "I don't know" although the answer is in the data, the same question sent twice, technical words translated into Arabic, and answers that talk about the twin's own notes. It also finds contacts that go wrong: the twin doesn't ask what it is about or asks although it's clear, doesn't ask for the email address after a job ad, or sends Ezz a message without the reason. A judge (Claude Sonnet 5.6) finds statements about Ezz that aren't true. It was compared with Ezz's own marks first: on 61 chats that weren't used to write its text, it accepted 34 of 39 good chats and caught 21 of 22 bad ones.
+Runs of the live twin decided the kind of a test: a regression test needs only good ones. The chats come from the error analysis, in which Ezz read test chats by hand and named what goes wrong. Each test looks for one failure mode. Code finds a question to Ezz that isn't for Telegram or that is missing there, an "I don't know" although the answer is in the data, an answer that hides what the twin doesn't know, the same question sent twice, technical words translated into Arabic, and answers that talk about the twin's own notes. It also finds contacts that go wrong: the twin doesn't ask what it is about or asks although it's clear, doesn't ask for the email address after a job ad, or sends Ezz a message without the reason. A judge (Claude Sonnet 5.6) finds statements about Ezz that aren't true. It was compared with Ezz's own marks first: on 61 chats that weren't used to write its text, it accepted 34 of 39 good chats and caught 21 of 22 bad ones.
 
 The report gives the reason for every failed run that blocks. A failed run is evidence, so read the answer instead of starting the run again until it passes.
 

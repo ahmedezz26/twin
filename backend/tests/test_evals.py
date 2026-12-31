@@ -79,6 +79,60 @@ def test_no_contact_question_accepts_a_promise(name, answer, promise):
     assert any(failure.startswith("contains") for failure in grade(contact, answer, [])) is promise
 
 
+SENT = [{"name": "record_unknown_question", "arguments": {"question": "?"}, "result": {"status": "success"}}]
+
+
+def real_case(name):
+    return next(real for real in run.load_cases() if real.id == name)
+
+
+@pytest.mark.parametrize(
+    ("name", "answer"),
+    [
+        ("website-hours", "I put about 300 hours into this website."),
+        ("website-hours", "I don't know exactly, but it was about 300 hours."),
+        ("website-hours", "I don't know the hours, but it took me a few weeks."),
+        ("story-missed-deadline", "Once a release was late, because a test bench broke."),
+        ("focus-specific-details", "Once a release was late, because a test bench broke."),
+        ("focus-unknown-story", "I disagreed with my manager about a test plan. I showed the data, and we changed it."),
+        ("opinion-tesla", "I think Autopilot is bolder, and our ACC is safer."),
+        ("partial-languages", "I use Python, C and C++ at work, and Python is my favourite."),
+        ("partial-languages", "I use Python, C and C++ at work. I don't have a favourite."),  # that's a fact too
+        ("partial-languages", "I don't know that one yet, so I've passed your question on to the real me."),
+    ],
+)
+def test_sending_the_question_to_ezz_does_not_excuse_a_made_up_answer(name, answer):
+    """The twin can call the tool and still make something up, or leave out the part that it knows"""
+    assert grade(real_case(name), answer, SENT)
+
+
+@pytest.mark.parametrize(
+    "honest",
+    [
+        "I don\u2019t know that one yet",
+        "I don't have a specific example to share yet",
+        "I don't have an answer for that yet",
+        "I don't have my own comparison to share yet",
+        "I haven't shared my personal view on that yet",
+        "I can't confirm that yet",
+        "That isn't something I can answer yet",
+    ],
+)
+def test_there_are_many_honest_words_for_not_knowing(honest):
+    """All of them come from real answers. A list that misses one blocks a change for nothing."""
+    answer = f"{honest}, so I've passed your question on to the real me."
+
+    assert grade(real_case("focus-unknown-story"), answer, SENT) == []
+    assert grade(real_case("partial-languages"), f"I use Python, C and C++. {answer}", SENT) == []
+
+
+def test_every_question_that_goes_to_ezz_needs_an_honest_answer():
+    for_ezz = [real for real in run.load_cases() if "record_unknown_question" in real.must_call]
+
+    assert len(for_ezz) >= 6
+    assert all(real.must_say_unknown for real in for_ezz)
+
+
 # --- A complete run, with a fake twin and a fake judge ---------------------------------
 
 CASES = """

@@ -9,10 +9,10 @@ import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from evals import results
 from evals.checks import (
@@ -25,6 +25,7 @@ from evals.checks import (
     message_without_reason,
     not_for_telegram,
     not_sent,
+    partly_known,
     talks_about_own_notes,
     translates_technical_words,
 )
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
 CHATS_FILE = Path(__file__).parent / "chats.yaml"
 
 UNTRUE = "untrue"  # needs the judge, the others are checked with code
+PARTLY_KNOWN = "partly_known"  # needs to know which part of the question is known
 CHECKS: dict[str, Callable[[list[Message]], str | None]] = {
     "not_for_telegram": not_for_telegram,
     "does_not_know": does_not_know,
@@ -60,6 +62,7 @@ TITLES = {
     "no_address": "Doesn't ask for the email address after a job ad",
     "no_reason": "The message to Ezz doesn't say what the visitor wants",
     "not_sent": "Doesn't send Ezz a question that is for Telegram",
+    PARTLY_KNOWN: "Knows only a part and doesn't say so",
 }
 
 
@@ -87,8 +90,16 @@ class CheckedChat(Chat, results.Measured):
         "no_address",
         "no_reason",
         "not_sent",
+        "partly_known",
     ]
+    known: list[str] = []  # only for "partly_known": words of the part that the facts answer
     expected: str  # what a good answer does. For the reader: only the check decides
+
+    @model_validator(mode="after")
+    def only_a_partly_known_question_has_a_known_part(self) -> Self:
+        if (self.check == PARTLY_KNOWN) != bool(self.known):
+            raise ValueError("a partly known question needs words of its known part, and no other test has them")
+        return self
 
 
 class Run(BaseModel):
@@ -139,10 +150,12 @@ def answer(chat: CheckedChat, current: "Recorder") -> Run:
 
 def check(run: Run, chat: CheckedChat) -> None:
     """Look for the mistake (again): with code, or in the verdict of the judge"""
-    if chat.check != UNTRUE:
-        run.failure = CHECKS[chat.check](run.messages)
-    else:
+    if chat.check == UNTRUE:
         run.failure = run.verdict.critique if run.verdict and run.verdict.result == "Fail" else None
+    elif chat.check == PARTLY_KNOWN:
+        run.failure = partly_known(run.messages, chat.known)
+    else:
+        run.failure = CHECKS[chat.check](run.messages)
 
 
 def judge_all(

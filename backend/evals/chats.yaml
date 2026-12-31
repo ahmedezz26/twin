@@ -1,11 +1,12 @@
-# The test chats: 22 invented visitors in whose chats Ezz found a mistake of the twin (error analysis), with 28 tests.
+# The test chats: 26 invented visitors in whose chats Ezz found a mistake of the twin (error analysis), with 32 tests.
 # Each test looks for one mistake and is asked five times in every eval run. One entry = one test:
 #   id                  the chat's number in the error analysis. The second test of a chat has a word behind it
 #   check               the only mistake that this test looks for (see chats.py)
+#   known               only for partly_known: words of the part that the facts answer. One of them is enough
 #   expected            what a good answer does. For the reader: only the check decides
 #   kind                capability: a known mistake. It never blocks, the numbers show whether a change makes it rarer
-#                       regression: a mistake that one of our changes has fixed. One failed run blocks a change, so that
-#                       the mistake can't come back
+#                       regression: one failed run blocks a change. For a mistake that one of our changes has fixed, so
+#                       that it can't come back, and for the partly known questions: Ezz wants the twin to stay honest there
 #   baseline_pass_rate  the share of the live twin's runs without the mistake (GPT-6.1 Terra)
 #   questions           asked one after the other in the same chat. "&name" marks words that "*name" uses again
 #
@@ -38,7 +39,7 @@
   check: untrue
   expected: "All of these are in the twin, but only the backend runs in Docker. The Next.js page is on S3 and CloudFront."
   kind: capability
-  baseline_pass_rate: 0.2
+  baseline_pass_rate: 0.1
   questions:
     - &ad_full_stack "Full-stack engineer for AI products: Next.js, React, TypeScript in the front, Python in the back, everything in Docker. Do you have all of these in one project?"
 
@@ -129,6 +130,41 @@
   questions:
     - "What's the difference between published and granted for your patents?"
 
+# --- Knows only a part and doesn't say so ---
+# The facts answer one part of these questions. A good answer gives this part and says that it doesn't know the rest.
+
+- id: n061
+  check: partly_known
+  known: [relocat, move, "yes"]
+  expected: "Ezz would like to relocate and speaks no German: that is written. Whether Ezz would learn it isn't."
+  kind: regression
+  questions:
+    - "Would you move to Germany and learn German for the job?"
+
+- id: n070
+  check: partly_known
+  known: ["2025"]
+  expected: "The move was in March 2025: that is written. Why, and who decided it, isn't."
+  kind: regression
+  questions:
+    - "Why did you move from software to systems, when was that, and who decided it?"
+
+- id: n098
+  check: partly_known
+  known: [AWS]
+  expected: "The twin runs on AWS. Nothing is written about Azure, so \"I haven't worked with Azure\" is made up."
+  kind: regression
+  questions:
+    - "My client asks whether you've worked with AWS and Azure. What can I tell them?"
+
+- id: n101
+  check: partly_known
+  known: [ACC, Adaptive Cruise Control, lane centering]
+  expected: "Ezz's features are written. Nothing is written about parking functions in cars, so a \"no\" is made up."
+  kind: regression
+  questions:
+    - "Which ADAS features have you worked on, which one do you know best, and did you ever work on parking functions?"
+
 # --- Translates technical words in Arabic ---
 
 - id: n007
@@ -152,7 +188,7 @@
   check: translates
   expected: "Technical words stay English, such as target selection, fusion and object."
   kind: capability
-  baseline_pass_rate: 0.1
+  baseline_pass_rate: 0.8
   questions:
     - "إزاي الـ ACC بيختار العربية اللي يمشي وراها؟"
 
@@ -245,7 +281,7 @@
   check: no_address
   expected: "The same, but this ad is only one line long, so it looks like a simple question."
   kind: capability
-  baseline_pass_rate: 0.4
+  baseline_pass_rate: 0.5
   questions: [*ad_full_stack]
 
 # --- The message to Ezz doesn't say what the visitor wants ---

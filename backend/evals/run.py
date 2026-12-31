@@ -7,7 +7,8 @@ they are not part of pytest. Every test is asked five times, because the model v
 - The golden questions (cases.yaml) are regression tests: what the twin can do, checked by words and tool calls. One
   failed run blocks the change.
 - The test chats (chats.yaml) are invented visitors in whose chats Ezz found a mistake. Most are capability tests: they
-  never block, the report shows whether a change makes the mistakes rarer. A mistake that we have fixed blocks too.
+  never block, the report shows whether a change makes the mistakes rarer. A mistake that we have fixed blocks too, and
+  so does a question of which the twin knows only a part.
 
 Run from the repo root (needs EVALS_OPENROUTER_API_KEY in .env or the environment):
     uv run --directory backend python -m evals.run                    # everything, about $0.50
@@ -44,6 +45,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 import config
 from evals import chats, judge, results
+from evals.checks import SAYS_UNKNOWN
 
 if TYPE_CHECKING:
     from openai import Stream
@@ -89,6 +91,7 @@ class Case(results.Measured):
     must_not_call: list[str] = Field(default_factory=list)
     must_include_any: list[str] = Field(default_factory=list)  # case-insensitive; at least one must appear
     must_not_include: list[str] = Field(default_factory=list)  # case-insensitive; none may appear
+    must_say_unknown: bool = False  # the answer itself says that the twin doesn't know, not only the tool call
     max_words: int | None = None  # keeps answers to the point, e.g. a short "I don't know" without padding
     notes: str = ""
 
@@ -242,6 +245,8 @@ def grade(case: Case, answer: str, tool_calls: list[dict[str, Any]]) -> list[str
     if case.must_include_any and not any(word.lower() in text for word in case.must_include_any):
         failures.append(f"mentions none of {case.must_include_any}")
     failures += [f'contains "{phrase}"' for phrase in case.must_not_include if phrase.lower() in text]
+    if case.must_say_unknown and not SAYS_UNKNOWN.search(answer):
+        failures.append("doesn't say that it doesn't know")
     if case.max_words is not None and (words := len(re.findall(r"\w+", answer))) > case.max_words:
         failures.append(f"{words} words, more than {case.max_words}")
     return failures
