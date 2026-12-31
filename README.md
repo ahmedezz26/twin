@@ -51,7 +51,7 @@ flowchart LR
     V -->|POST /chat/stream| APIGW[API Gateway<br/>REST API, streaming]
     TG[Telegram] -->|POST /telegram-webhook<br/>secret header| APIGW
     APIGW --> L[Lambda<br/>FastAPI in a Docker image]
-    L -->|chat completions + tools| OR[OpenRouter<br/>GPT-5 mini]
+    L -->|chat completions + tools| OR[OpenRouter<br/>GPT-6.1 Terra]
     L -->|conversation history| PG[(PostgreSQL on Neon<br/>Frankfurt)]
     L -->|notification counters| S3M[S3 memory bucket<br/>per environment]
     L -->|learned Q&A| S3K[S3 knowledge bucket<br/>persistent, shared]
@@ -79,7 +79,7 @@ flowchart LR
 |---|---|
 | Frontend | Next.js 16 (static export), React 19, Tailwind CSS, TypeScript |
 | Backend | Python 3.13, FastAPI, Pydantic Settings, Lambda Web Adapter, OpenAI Python SDK, dnspython |
-| LLM | `openai/gpt-5-mini-2025-08-07` (one exact version, so it only changes when we change it) via [OpenRouter](https://openrouter.ai), with tool calling and configurable reasoning effort |
+| LLM | `openai/gpt-6.1-terra-20261026` (one exact version, so it only changes when we change it) via [OpenRouter](https://openrouter.ai), with tool calling and configurable reasoning effort |
 | Infrastructure | Terraform (AWS provider 6.x), S3 backend with `use_lockfile` |
 | AWS services | Lambda, API Gateway, CloudFront, S3, SSM Parameter Store, IAM |
 | CI/CD | GitHub Actions: checks on every pull request, deploy after merge with OIDC (no long-lived AWS keys) |
@@ -298,7 +298,7 @@ Create a `.env` file in the project root (see `.env.example`):
 
 ```bash
 OPENROUTER_API_KEY=sk-or-v1-...
-OPENROUTER_MODEL=openai/gpt-5-mini-2025-08-07
+OPENROUTER_MODEL=openai/gpt-6.1-terra-20261026
 TELEGRAM_BOT_TOKEN=...
 TELEGRAM_CHAT_ID=...
 TELEGRAM_WEBHOOK_SECRET=any-random-value-for-local-testing
@@ -408,7 +408,7 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 |---|---|---|
 | `project_name` | `twin` | Resource name prefix |
 | `environment` | `dev` | `dev`, `test` or `prod` |
-| `openrouter_model` | `openai/gpt-5-mini-2025-08-07` | OpenRouter model ID, with its date: one exact version |
+| `openrouter_model` | `openai/gpt-6.1-terra-20261026` | OpenRouter model ID, with its date: one exact version |
 | `openrouter_reasoning_effort` | `low` | `minimal`, `low`, `medium` or `high` |
 | `lambda_timeout` | `60` | Lambda timeout in seconds |
 | `lambda_memory` | `512` | Memory of the streaming Lambda in MB |
@@ -461,4 +461,4 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 
 ## Cost
 
-At personal-website traffic the AWS footprint is effectively free-tier: Lambda, API Gateway, a CloudFront distribution, a few small S3 buckets, and standard SSM parameters, which have no charge. The main variable cost is LLM usage through OpenRouter. At GPT-5 mini prices this is a fraction of a cent per answer, and it's capped by the API key's credit limit.
+At personal-website traffic the AWS footprint is effectively free-tier: Lambda, API Gateway, a CloudFront distribution, a few small S3 buckets, and standard SSM parameters, which have no charge. The main variable cost is LLM usage through OpenRouter. At GPT-6.1 Terra prices this is a fraction of a cent per answer, and it's capped by the API key's credit limit.

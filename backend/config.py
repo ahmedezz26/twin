@@ -38,7 +38,7 @@ class Settings(BaseSettings):
 
     # OpenRouter
     # With its date: a name without one can move to a newer version, and nobody would run the evals
-    openrouter_model: str = "openai/gpt-5-mini-2025-08-07"
+    openrouter_model: str = "openai/gpt-6.1-terra-20261026"
     openrouter_reasoning_effort: Literal["minimal", "low", "medium", "high"] = "low"  # same as production
 
     # Browser origins allowed to call the API

@@ -154,7 +154,7 @@ def complete(
     """One OpenRouter call that waits for the whole answer"""
     settings = get_settings()
     with openrouter_errors():
-        # GPT-5 mini is a reasoning model: it doesn't accept temperature/top_p
+        # GPT-6.1 Terra is a reasoning model: it doesn't accept temperature/top_p
         return get_llm_client().chat.completions.create(
             model=settings.openrouter_model,
             messages=messages,
