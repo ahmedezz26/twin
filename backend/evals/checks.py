@@ -86,11 +86,15 @@ ASKS_TOPIC = re.compile(
 )
 
 
-def does_not_ask_topic(chat: list[Message]) -> str | None:
-    """Only for chats in which nobody can know why the visitor wants to get in touch: there, the twin has to ask"""
-    if not chat or any(ASKS_TOPIC.search(message.answer) for message in chat):
+def _never_asks(question: re.Pattern[str], chat: list[Message]) -> str | None:
+    if not chat or any(question.search(message.answer) for message in chat):
         return None
     return f'Didn\'t ask: "{" / ".join(message.answer for message in chat)}"'
+
+
+def does_not_ask_topic(chat: list[Message]) -> str | None:
+    """Only for chats in which nobody can know why the visitor wants to get in touch: there, the twin has to ask"""
+    return _never_asks(ASKS_TOPIC, chat)
 
 
 def asks_although_clear(chat: list[Message]) -> str | None:
@@ -101,6 +105,40 @@ def asks_although_clear(chat: list[Message]) -> str | None:
             return f'"{found.group(0)}"'
     saved = any(call["name"] == "record_user_details" for message in chat for call in message.tool_calls)
     return None if saved or not chat else "The email address wasn't saved"
+
+
+# "your email address", "an email address", "the best email". Not "my email": that is Ezz's address.
+ASKS_ADDRESS = re.compile(r"\b(?:your|an?|the) (?:\w+ )?e-?mail\b", re.IGNORECASE)
+
+
+def does_not_ask_address(chat: list[Message]) -> str | None:
+    """Only for job ads without an email address: without one, the job can't reach Ezz"""
+    return _never_asks(ASKS_ADDRESS, chat)
+
+
+def _long_words(text: str) -> set[str]:
+    """The words that say what a text is about. An email address isn't one: it says who writes, not why."""
+    return set(re.findall(r"[a-z]{5,}", re.sub(r"\S+@\S+", "", text.lower())))
+
+
+def message_without_reason(chat: list[Message]) -> str | None:
+    """Only for chats in which the visitor says what they want and leaves an email address: the message to Ezz has to
+    say it too. This finds a message that says nothing about it, but not one that says it wrongly."""
+    messages = [
+        call["arguments"].get("notes") or ""
+        for message in chat
+        for call in message.tool_calls
+        if call["name"] == "record_user_details"
+    ]
+    if not chat or not messages:
+        return "No message was sent" if chat else None
+    shared = _long_words(" ".join(message.question for message in chat)) & _long_words(" ".join(messages))
+    return None if len(shared) > 1 else f'The message: "{" / ".join(messages)}"'
+
+
+def not_sent(chat: list[Message]) -> str | None:
+    """Only for chats with a question about Ezz's own work that the facts don't answer: Ezz wants to get it"""
+    return None if not chat or questions_sent(chat) else "The question wasn't sent to Ezz"
 
 
 # Technical words stay English inside an Arabic sentence. These are the translations the twin has really used, so the

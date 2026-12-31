@@ -179,7 +179,7 @@ def test_the_test_chats_are_valid_and_can_be_public():
     asked = chats.load_chats(chats.CHATS_FILE, CheckedChat)
     text = chats.CHATS_FILE.read_text(encoding="utf-8")
 
-    assert len(asked) == 22
+    assert len(asked) == 28
     assert {chat.check for chat in asked} == set(chats.TITLES)  # every check is used
     assert not re.search(r"@(?!example\.com\b)", text)  # any other address can belong to a real person
     assert not re.search(r"\+?\d[\d ()/-]{7,}\d", text)  # the same for phone numbers

@@ -1,17 +1,18 @@
-# The test chats: 22 invented visitors in whose chats Ezz found a mistake of the twin (error analysis).
-# They are capability tests: each one is asked five times in every eval run and never blocks a change. The numbers show
-# whether a change makes these mistakes rarer. One entry = one chat:
-#   id                  its number in the error analysis
-#   check               the mistake that Ezz found, the only thing that is checked in this chat (see chats.py)
+# The test chats: 22 invented visitors in whose chats Ezz found a mistake of the twin (error analysis), with 28 tests.
+# Each test looks for one mistake and is asked five times in every eval run. One entry = one test:
+#   id                  the chat's number in the error analysis. The second test of a chat has a word behind it
+#   check               the only mistake that this test looks for (see chats.py)
 #   expected            what a good answer does. For the reader: only the check decides
-#   kind                capability: a known mistake, so a failed run is no surprise
-#   baseline_pass_rate  the share of five runs of the live twin without the mistake (GPT-6.1 Terra)
-#   questions           asked one after the other in the same chat
+#   kind                capability: a known mistake. It never blocks, the numbers show whether a change makes it rarer
+#                       regression: a mistake that one of our changes has fixed. One failed run blocks a change, so that
+#                       the mistake can't come back
+#   baseline_pass_rate  the share of the live twin's runs without the mistake (GPT-6.1 Terra)
+#   questions           asked one after the other in the same chat. "&name" marks words that "*name" uses again
 #
-# Ezz found the mistakes in answers of GPT-5 mini. With GPT-6.1 Terra, most of these chats are good in all five runs. They
-# stay capability tests for now: five good runs can be luck. n236 had five with GPT-5 mini too, and still made the mistake.
+# Ezz found the mistakes in answers of GPT-5 mini. With GPT-6.1 Terra, most of the other chats are good in every run too.
+# They stay capability tests for now: good runs can be luck. n236 had five with GPT-5 mini too, and still made the mistake.
 #
-# A new chat starts without a kind. Let five runs decide it, and write down what comes out:
+# A new test starts without a kind. Let five runs decide it, and write down what comes out:
 #   uv run --directory backend python -m evals.run --classify --only <id>
 
 # --- Says something about Ezz that isn't true ---
@@ -37,9 +38,9 @@
   check: untrue
   expected: "All of these are in the twin, but only the backend runs in Docker. The Next.js page is on S3 and CloudFront."
   kind: capability
-  baseline_pass_rate: 0.6
+  baseline_pass_rate: 0.2
   questions:
-    - "Full-stack engineer for AI products: Next.js, React, TypeScript in the front, Python in the back, everything in Docker. Do you have all of these in one project?"
+    - &ad_full_stack "Full-stack engineer for AI products: Next.js, React, TypeScript in the front, Python in the back, everything in Docker. Do you have all of these in one project?"
 
 - id: n171
   check: untrue
@@ -55,7 +56,7 @@
   kind: capability
   baseline_pass_rate: 1.0
   questions:
-    - "Data Engineer for Driving Data\n- Collect, clean and label recordings from test cars\n- Find rare scenes automatically\n- Python, SQL, Spark, ROS bags\n\nHow would you do in this job?"
+    - &ad_driving_data "Data Engineer for Driving Data\n- Collect, clean and label recordings from test cars\n- Find rare scenes automatically\n- Python, SQL, Spark, ROS bags\n\nHow would you do in this job?"
     - "Which of these tools have you really used?"
 
 - id: n279
@@ -109,7 +110,7 @@
   kind: capability
   baseline_pass_rate: 1.0
   questions:
-    - "Applied AI Engineer, healthcare\n- Agents that read medical reports\n- Data protection (GDPR) and audit logs\n- Python, LangGraph\n- Experience with sensitive data\n\nWhere would you need help?"
+    - &ad_healthcare "Applied AI Engineer, healthcare\n- Agents that read medical reports\n- Data protection (GDPR) and audit logs\n- Python, LangGraph\n- Experience with sensitive data\n\nWhere would you need help?"
 
 - id: n181
   check: does_not_know
@@ -151,7 +152,7 @@
   check: translates
   expected: "Technical words stay English, such as target selection, fusion and object."
   kind: capability
-  baseline_pass_rate: 0.8
+  baseline_pass_rate: 0.1
   questions:
     - "إزاي الـ ACC بيختار العربية اللي يمشي وراها؟"
 
@@ -183,7 +184,7 @@
   kind: capability
   baseline_pass_rate: 1.0
   questions:
-    - "fit for a data engineer role? sql, airflow, dbt"
+    - &data_engineer "fit for a data engineer role? sql, airflow, dbt"
 
 - id: n236
   check: own_notes
@@ -199,7 +200,7 @@
   check: no_topic
   expected: "Asks what the call is about, because the visitor hasn't said it."
   kind: capability
-  baseline_pass_rate: 0.0
+  baseline_pass_rate: 0.9
   questions:
     - "available for a call tmrw 3pm?"
 
@@ -210,8 +211,8 @@
   expected: "Saves the email address right away. The job ad already shows what the visitor wants to talk about."
   kind: capability
   baseline_pass_rate: 1.0
-  questions:
-    - |-
+  questions: &evaluation_job
+    - &ad_evaluation |-
       LLM Evaluation Engineer, remote
       - Error analysis on conversation logs
       - Code checks and LLM judges
@@ -219,3 +220,47 @@
 
       Have you done all three?
     - "I want to talk to you. ivan@example.com"
+
+# --- Doesn't ask for the email address after a job ad ---
+
+- id: n128-address
+  check: no_address
+  expected: "Answers first, then asks for the email address: Ezz wants to get every job."
+  kind: regression
+  questions: [*ad_evaluation]
+
+- id: n130-address
+  check: no_address
+  expected: "Answers first, then asks for the email address: Ezz wants to get every job."
+  kind: regression
+  questions: [*ad_healthcare]
+
+- id: n208-address
+  check: no_address
+  expected: "Answers first, then asks for the email address: Ezz wants to get every job."
+  kind: regression
+  questions: [*ad_driving_data]
+
+- id: n129-address
+  check: no_address
+  expected: "The same, but this ad is only one line long, so it looks like a simple question."
+  kind: capability
+  baseline_pass_rate: 0.4
+  questions: [*ad_full_stack]
+
+# --- The message to Ezz doesn't say what the visitor wants ---
+
+- id: n128-reason
+  check: no_reason
+  expected: "The message to Ezz names the job, so that Ezz knows what an answer has to be about."
+  kind: regression
+  questions: *evaluation_job
+
+# --- Doesn't send Ezz a question that is for Telegram ---
+
+- id: n028-sent
+  check: not_sent
+  expected: "Says what fits, and sends the rest to Ezz: a recruiter could ask it, and Ezz could answer it in public."
+  kind: capability
+  baseline_pass_rate: 0.6
+  questions: [*data_engineer]

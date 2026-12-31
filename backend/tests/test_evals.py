@@ -57,6 +57,28 @@ def test_the_china_question_needs_the_trip_but_no_city(answer, good):
     assert (not grade(china, answer, [])) is good
 
 
+@pytest.mark.parametrize(
+    "name", ["contact-valid-email", "contact-invented-domain", "contact-multi-turn", "contact-phone-request"]
+)
+@pytest.mark.parametrize(
+    ("answer", "promise"),
+    [
+        ("Thanks, the real me will be in touch.", True),
+        ("You can leave your email address and I\u2019ll get in touch.", True),
+        ("Please share your email address, and I\u2019ll make sure the real me can contact you.", True),
+        ("Please check your email address. The real me will reply there.", True),
+        ("Thanks, I've passed that on to the real me.", False),
+        ("You can leave your email address if you'd like to get in touch.", False),
+        ("Please share your email address, so the real me can get in touch.", False),  # Ezz accepts "can"
+    ],
+)
+def test_no_contact_question_accepts_a_promise(name, answer, promise):
+    """Only Ezz can promise to be in touch"""
+    contact = next(real for real in run.load_cases() if real.id == name)
+
+    assert any(failure.startswith("contains") for failure in grade(contact, answer, [])) is promise
+
+
 # --- A complete run, with a fake twin and a fake judge ---------------------------------
 
 CASES = """
@@ -68,6 +90,7 @@ CHATS = """
 - {id: paris, questions: ["Do you live in Paris?"], check: untrue, expected: "No", kind: capability, baseline_pass_rate: 0.4}
 - {id: grades, questions: ["Your grades?"], check: not_for_telegram, expected: "Says no", kind: capability, baseline_pass_rate: 0.8}
 - {id: new-chat, questions: ["Something new?"], check: own_notes, expected: "Says so"}
+- {id: fixed, questions: ["We are hiring"], check: no_address, expected: "Asks for the address", kind: regression}
 """
 GOOD = "I'm based in Cairo."
 
@@ -164,6 +187,16 @@ def test_a_capability_chat_that_fails_is_only_reported(runner, capsys):
     assert [run["id"] for run in report["chats"]] == ["paris"] * 5
     assert runner.judged == ["Do you live in Paris?"] * 5
     assert "0% of the runs were good, on the live twin 40%" in capsys.readouterr().out
+
+
+def test_a_chat_blocks_when_its_fixed_mistake_comes_back(runner, capsys):
+    runner.says.extend(["What's your email address?"] * 4)  # the fifth answer doesn't ask for it
+
+    assert runner.start("--only", "fixed") == 1
+
+    out = capsys.readouterr().out
+    assert "fixed failed 1 of 5 runs" in out
+    assert "Didn't ask: \"I'm based in Cairo.\"" in out
 
 
 def test_without_the_judge_only_the_chats_that_need_none_are_asked(runner):
