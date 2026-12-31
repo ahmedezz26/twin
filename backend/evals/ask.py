@@ -19,11 +19,11 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import yaml
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 import config
+from evals.chats import Chat, load_chats
 from evals.run import fake_telegram, production_model, use_eval_settings
 
 LIVE_KNOWLEDGE = config.REPO_DIR / "knowledge" / "live-copy"
@@ -36,23 +36,6 @@ class AskSettings(BaseSettings):
     langfuse_public_key: str = ""
     langfuse_secret_key: SecretStr | None = None
     langfuse_base_url: str = "http://localhost:3000"
-
-
-class Chat(BaseModel):
-    """One visitor: their questions, asked one after the other in the same chat"""
-
-    model_config = ConfigDict(extra="forbid")
-
-    id: str = Field(pattern=r"^[a-z0-9-]+$")  # becomes part of the session's name in Langfuse
-    questions: list[str] = Field(min_length=1)
-
-
-def load_chats(file: Path) -> list[Chat]:
-    chats = [Chat.model_validate(item) for item in yaml.safe_load(file.read_text(encoding="utf-8"))]
-    ids = [chat.id for chat in chats]
-    if duplicates := {i for i in ids if ids.count(i) > 1}:
-        raise SystemExit(f"Duplicate ids in {file.name}: {sorted(duplicates)}")
-    return chats
 
 
 def ask(chat: Chat) -> list[str]:
@@ -96,7 +79,7 @@ def main() -> int:
         print("\n".join(problems))
         return 2
     assert settings.evals_openrouter_api_key  # noqa: S101 - checked by missing(); this tells mypy
-    chats = load_chats(args.file)
+    chats = load_chats(args.file, Chat)
     model, effort = production_model()
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True)  # noqa: S607
 

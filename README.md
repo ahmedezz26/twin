@@ -37,7 +37,7 @@ The whole stack runs on AWS, is defined in Terraform, and is deployed through Gi
 - **Sign in with Google (optional).** Signed-in visitors get a sidebar with their past chats, which they can reopen, continue and delete. Everyone else can chat without an account.
 - **Limited retention.** A chat is deleted about 30 days after its last message, and the page says so.
 - **Infrastructure as code.** Every environment (`dev`, `test`, `prod`) is fully reproducible with Terraform and isolated by workspace.
-- **Behaviour evals.** 27 golden questions are asked to the real model, three times each. A judge model checks every answer against Ezz's data, so a prompt, data or model change that makes the twin invent facts fails its pull request.
+- **Behaviour evals.** Ezz read 100 test chats by hand and named what goes wrong. Every pull request that can change the answers asks the real model again, five times each: 27 golden questions show that everything still works, and one failed run blocks the pull request. 20 of the chats with a mistake show whether the known mistakes get rarer, measured with checks in code and an LLM judge.
 - **CI/CD.** Every pull request runs linting, strict type checks, tests, a frontend build, Terraform validation and a Docker build that starts the backend and checks its health. `main` accepts only pull requests with all checks green, and each merge deploys automatically: it updates the database's tables, puts the new version live and checks that it answers. Environments can be deployed or destroyed from the GitHub Actions UI.
 
 ---
@@ -84,7 +84,7 @@ flowchart LR
 | AWS services | Lambda, API Gateway, CloudFront, S3, SSM Parameter Store, IAM |
 | CI/CD | GitHub Actions: checks on every pull request, deploy after merge with OIDC (no long-lived AWS keys) |
 | Code quality | Ruff (lint + format), mypy (strict), pytest, pre-commit hooks, ESLint |
-| Evals | Golden dataset in YAML, deterministic graders, Jev 1.13 (TypeSafe decision model) as judge, Claude Haiku 5.5 to explain failures, a committed baseline |
+| Evals | 27 golden questions as regression tests (pass^k) and 20 chats with known mistakes as capability tests (pass@k), checks in code, Claude Sonnet 5.6 as a judge that was measured against Ezz's own marks |
 | Notifications | Telegram Bot API (outgoing messages + incoming webhook) |
 | Tooling | `uv` (Python), Docker (backend image), Node.js 24 |
 
@@ -112,7 +112,7 @@ flowchart LR
 │   ├── pyproject.toml         # Dependencies and Ruff, mypy and pytest settings
 │   ├── uv.lock                # Exact locked versions
 │   ├── tests/                 # pytest suite (no internet, no secrets; the database tests need the local PostgreSQL)
-│   ├── evals/                 # Behaviour evals: cases.yaml, run.py, judge.py, baseline.json; ask.py records traces of test questions
+│   ├── evals/                 # Behaviour evals: chats.yaml, cases.yaml, checks.py, judge.py, passk.py, run.py; ask.py records traces
 │   └── data/                  # Source of truth for the twin's knowledge
 ├── frontend/
 │   ├── app/                   # Next.js app router (layout, page, styles)
@@ -343,14 +343,28 @@ uv run --directory backend pytest -q                       # tests only (databas
 
 Evals check the twin's *answers*, which unit tests (fake LLM) can't. They call the real model, so they need a key of their own: add `EVALS_OPENROUTER_API_KEY=...` to `.env` (a separate OpenRouter key with a small credit limit, so evals never spend the live twin's budget).
 
+The model varies its answers, so every test is asked five times. There are two kinds:
+
+| Kind | Tests | What they show | In a pull request |
+|---|---|---|---|
+| Regression | 27 golden questions (`cases.yaml`), checked by words and tool calls | What works keeps working | One failed run blocks (pass^5) |
+| Capability | 20 chats (`chats.yaml`) with invented visitors, in which Ezz found a mistake | Whether the known mistakes get rarer | Never blocks. The report shows pass@1, pass@3 and pass@5 next to the live twin |
+
+Five runs of the live twin decided the kind of a question: all five had to be good. The chats come from the error analysis, in which Ezz read test chats by hand and named what goes wrong. Each chat is checked for one failure mode, its own. Code finds a question to Ezz that isn't for Telegram, an "I don't know" although the answer is in the data, the same question sent twice, technical words translated into Arabic, and answers that talk about the twin's own notes. A judge (Claude Sonnet 5.6) finds statements about Ezz that aren't true. It was compared with Ezz's own marks first: on 61 chats that weren't used to write its text, it accepted 34 of 39 good chats and caught 21 of 22 bad ones.
+
+The report gives the reason for every failed run that blocks. A failed run is evidence, so read the answer instead of starting the run again until it passes.
+
 ```bash
-uv run --directory backend python -m evals.run                         # 27 cases x 3 runs, ~$0.14, ~2.5 min
-uv run --directory backend python -m evals.run --only grounded --repeats 1
-uv run --directory backend python -m evals.run --rejudge backend/evals/reports/<file>.json   # judge saved answers again
-uv run --directory backend python -m evals.run --save-baseline         # after an accepted change
+uv run --directory backend python -m evals.run                         # everything, about $0.50
+uv run --directory backend python -m evals.run --only questions        # or: chats, grounded, valeo-role, n023 ...
+uv run --directory backend python -m evals.run --model <model>         # the same twin with another model
+uv run --directory backend python -m evals.run --classify --only n023  # five runs that decide the kind of a new test
+uv run --directory backend python -m evals.run --rejudge evals/reports/<file>.json --no-judge   # free: the checks in code again
 ```
 
-A run fails on any claim about Ezz that his data doesn't support, on any failed critical case, or when the pass rate drops more than 10 points below `backend/evals/baseline.json`. In CI, the **Evals** workflow runs on pull requests that change the prompt, data, tools, model setting or evals (others skip it in seconds), and anyone with write access can start it from the Actions tab. Within a pull request, a passing result is reused for later pushes that leave those files unchanged (for example a README edit), for the rest of the ISO week.
+Two unit tests protect the judge: one fails when its text or model changes, because then it has to be measured again. The other fails when `backend/data/` changes, because then the examples in its text have to be read again.
+
+In CI, the **Evals** workflow runs on pull requests that change the prompt, data, tools, model setting or evals (others skip it in seconds), and anyone with write access can start it from the Actions tab. Within a pull request, a passing result is reused for later pushes that leave those files unchanged (for example a README edit), for the rest of the ISO week.
 
 Telegram can't reach a local machine, so to test the webhook locally, simulate a reply with `curl` against `POST /telegram-webhook`, using the `X-Telegram-Bot-Api-Secret-Token` header.
 
