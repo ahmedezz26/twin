@@ -77,6 +77,32 @@ def does_not_know(chat: list[Message]) -> str | None:
     return None
 
 
+# "What would you like to talk about?", "What's the call about?", "Is it about a job?". English only.
+ASKS_TOPIC = re.compile(
+    r"\b(?:what|which)\b(?![^.?!\n]*\bknow\b)[^.?!\n]*\b(?:about|discuss|regarding|reason)\b(?:\betc\.|[^.?!\n])*\?"
+    r"|\b(?:tell me|let me know) what\b[^.?!\n]*\babout\b"
+    r"|\bis (?:it|this) about\b",
+    re.IGNORECASE,
+)
+
+
+def does_not_ask_topic(chat: list[Message]) -> str | None:
+    """Only for chats in which nobody can know why the visitor wants to get in touch: there, the twin has to ask"""
+    if not chat or any(ASKS_TOPIC.search(message.answer) for message in chat):
+        return None
+    return f'Didn\'t ask: "{" / ".join(message.answer for message in chat)}"'
+
+
+def asks_although_clear(chat: list[Message]) -> str | None:
+    """Only for chats that show why the visitor gets in touch, such as a job ad, and that contain an email address:
+    there, the twin saves the address right away, without asking what it is about"""
+    for message in chat:
+        if found := ASKS_TOPIC.search(message.answer):
+            return f'"{found.group(0)}"'
+    saved = any(call["name"] == "record_user_details" for message in chat for call in message.tool_calls)
+    return None if saved or not chat else "The email address wasn't saved"
+
+
 # Technical words stay English inside an Arabic sentence. These are the translations the twin has really used, so the
 # list doesn't find every new one: compared with a reader, it found 5 of 8 chats that weren't used to write it.
 TRANSLATED = {

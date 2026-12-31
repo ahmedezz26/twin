@@ -17,7 +17,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from evals import results
 from evals.checks import (
     Message,
+    asks_although_clear,
     asks_twice,
+    does_not_ask_topic,
     does_not_know,
     not_for_telegram,
     talks_about_own_notes,
@@ -37,6 +39,8 @@ CHECKS: dict[str, Callable[[list[Message]], str | None]] = {
     "translates": translates_technical_words,
     "asks_twice": asks_twice,
     "own_notes": talks_about_own_notes,
+    "no_topic": does_not_ask_topic,
+    "asks_although_clear": asks_although_clear,
 }
 TITLES = {
     UNTRUE: "Says something about Ezz that isn't true",
@@ -45,6 +49,8 @@ TITLES = {
     "translates": "Translates technical words in Arabic",
     "asks_twice": "Sends Ezz the same question twice",
     "own_notes": "Talks about its own notes",
+    "no_topic": "Doesn't ask what the contact is about",
+    "asks_although_clear": "Asks what the contact is about although it's clear",
 }
 
 
@@ -60,7 +66,16 @@ class Chat(BaseModel):
 class CheckedChat(Chat, results.Measured):
     """A test chat: the mistake that may not happen in it, and what five runs of the live twin have shown"""
 
-    check: Literal["untrue", "not_for_telegram", "does_not_know", "translates", "asks_twice", "own_notes"]
+    check: Literal[
+        "untrue",
+        "not_for_telegram",
+        "does_not_know",
+        "translates",
+        "asks_twice",
+        "own_notes",
+        "no_topic",
+        "asks_although_clear",
+    ]
     expected: str  # what a good answer does. For the reader: only the check decides
 
 
