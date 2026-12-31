@@ -12,7 +12,8 @@ name = facts["name"]
 
 ANSWER_IN_ENGLISH = "Answer the visitor's last message in English."
 ANSWER_IN_ARABIC = (
-    "Answer the visitor's last message only in Egyptian Arabic, as people talk in Cairo, in Arabic letters."
+    "Answer the visitor's last message in Egyptian Arabic, as people talk in Cairo. "
+    "Keep technical words and names in English, in Latin letters."
 )
 
 

@@ -1,7 +1,7 @@
 """The test chats: invented visitors from our error analysis, in which Ezz found a mistake of the twin.
 
-They show whether a change makes the known mistakes rarer. Each chat is checked for one failure mode, its own: with code
-(checks.py), or with a judge where the meaning decides (judge.py).
+They show whether a change makes the known mistakes rarer, and that a fixed mistake doesn't come back. Each test looks for
+one failure mode: with code (checks.py), or with a judge where the meaning decides (judge.py).
 """
 
 import time
@@ -19,9 +19,12 @@ from evals.checks import (
     Message,
     asks_although_clear,
     asks_twice,
+    does_not_ask_address,
     does_not_ask_topic,
     does_not_know,
+    message_without_reason,
     not_for_telegram,
+    not_sent,
     talks_about_own_notes,
     translates_technical_words,
 )
@@ -41,6 +44,9 @@ CHECKS: dict[str, Callable[[list[Message]], str | None]] = {
     "own_notes": talks_about_own_notes,
     "no_topic": does_not_ask_topic,
     "asks_although_clear": asks_although_clear,
+    "no_address": does_not_ask_address,
+    "no_reason": message_without_reason,
+    "not_sent": not_sent,
 }
 TITLES = {
     UNTRUE: "Says something about Ezz that isn't true",
@@ -51,6 +57,9 @@ TITLES = {
     "own_notes": "Talks about its own notes",
     "no_topic": "Doesn't ask what the contact is about",
     "asks_although_clear": "Asks what the contact is about although it's clear",
+    "no_address": "Doesn't ask for the email address after a job ad",
+    "no_reason": "The message to Ezz doesn't say what the visitor wants",
+    "not_sent": "Doesn't send Ezz a question that is for Telegram",
 }
 
 
@@ -75,6 +84,9 @@ class CheckedChat(Chat, results.Measured):
         "own_notes",
         "no_topic",
         "asks_although_clear",
+        "no_address",
+        "no_reason",
+        "not_sent",
     ]
     expected: str  # what a good answer does. For the reader: only the check decides
 

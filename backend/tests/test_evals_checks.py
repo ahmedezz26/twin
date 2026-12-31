@@ -9,9 +9,12 @@ from evals.checks import (
     Message,
     asks_although_clear,
     asks_twice,
+    does_not_ask_address,
     does_not_ask_topic,
     does_not_know,
+    message_without_reason,
     not_for_telegram,
+    not_sent,
     talks_about_own_notes,
     translates_technical_words,
 )
@@ -154,6 +157,66 @@ def test_it_finds_a_question_that_a_job_ad_has_answered_already(answer):
 def test_a_clear_contact_that_is_not_saved_is_a_mistake():
     assert asks_although_clear(chat("Great, talk soon.")) == "The email address wasn't saved"
     assert asks_although_clear(chat("Great.", tool_calls=sent("Which job is it?"))) == "The email address wasn't saved"
+
+
+# --- Brings jobs and questions to Ezz --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Yes, both. If you leave your email address, I\u2019ll pass this job on to the real me.",
+        "I've used one of them. What's your email address?",
+        "Yes, both. If you share an email address, I'll pass this job on.",
+        "Yes, both. What's the best email to reach you?",
+        "Yes, both. Please send your work email too.",
+    ],
+)
+def test_the_twin_asks_for_an_address_after_a_job_ad(answer):
+    assert does_not_ask_address(chat(answer)) is None
+    assert does_not_ask_address(chat("Yes, both.", answer)) is None  # later is fine too
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Yes, both.",
+        "How big is the team?",
+        "I can't share my email address here.",  # Ezz's address, not the visitor's
+        "Yes, I answer emails every morning.",
+    ],
+)
+def test_it_finds_a_job_ad_that_cannot_reach_ezz(answer):
+    assert answer in (does_not_ask_address(chat(answer)) or "")
+
+
+def contact(notes):
+    """The visitor pasted a job ad with an address, and the twin saved it with this message to Ezz"""
+    [message] = chat("Thanks.", tool_calls=[("record_user_details", {"email": "sam@example.com", **notes})])
+    message.question = "Test Engineer, Vienna\n- ADAS on the road\n\nInterested? sam@example.com"
+    return [message]
+
+
+def test_the_message_to_ezz_says_what_the_visitor_wants():
+    assert message_without_reason(contact({"notes": "Offers a job as a test engineer in Vienna."})) is None
+
+
+@pytest.mark.parametrize(
+    "notes", [{}, {"notes": ""}, {"notes": "Visitor wants to talk to Ezz."}, {"notes": "Wrote from sam@example.com"}]
+)
+def test_it_finds_a_message_without_the_reason(notes):
+    assert message_without_reason(contact(notes))
+
+
+def test_without_a_message_ezz_does_not_know_about_the_visitor():
+    assert message_without_reason(chat("Great, talk soon.")) == "No message was sent"
+    assert message_without_reason(chat("Great.", tool_calls=sent("Which job is it?"))) == "No message was sent"
+
+
+def test_it_finds_a_question_that_ezz_wants_to_get():
+    assert not_sent(chat("I passed it on.", tool_calls=sent("Any Airflow?"))) is None
+    assert not_sent(chat("I can't confirm that.")) == "The question wasn't sent to Ezz"
+    assert not_sent(chat("Thanks.", tool_calls=SAVED)) == "The question wasn't sent to Ezz"  # that's a contact
 
 
 # --- Translates technical words in Arabic ----------------------------------------------

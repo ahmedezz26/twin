@@ -6,8 +6,8 @@ they are not part of pytest. Every test is asked five times, because the model v
 
 - The golden questions (cases.yaml) are regression tests: what the twin can do, checked by words and tool calls. One
   failed run blocks the change.
-- The test chats (chats.yaml) are capability tests: invented visitors in whose chats Ezz found a mistake. They never
-  block, the report shows whether a change makes the mistakes rarer.
+- The test chats (chats.yaml) are invented visitors in whose chats Ezz found a mistake. Most are capability tests: they
+  never block, the report shows whether a change makes the mistakes rarer. A mistake that we have fixed blocks too.
 
 Run from the repo root (needs EVALS_OPENROUTER_API_KEY in .env or the environment):
     uv run --directory backend python -m evals.run                    # everything, about $0.50
