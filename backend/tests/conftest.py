@@ -45,6 +45,7 @@ SAFE_DEFAULTS: dict[str, Any] = {
 config._settings = config.Settings(**SAFE_DEFAULTS)
 
 # Imported only now, on purpose: server.py reads the settings while it is being imported
+import alerts
 import knowledge
 import server
 import ssm_secrets
@@ -85,6 +86,7 @@ def settings(monkeypatch, tmp_path):
     monkeypatch.setattr(ssm_secrets, "_cache", {})
     monkeypatch.setattr(knowledge, "_qa_cache", None)
     monkeypatch.setattr(knowledge, "_qa_cache_time", 0.0)
+    monkeypatch.setattr(alerts, "_last_sent", {})
     monkeypatch.setattr(server, "_llm_client", None)
     monkeypatch.setattr(tracing, "_client", None)
 
@@ -180,7 +182,9 @@ def chats(migrated_database, settings):
     """The twin switched to PostgreSQL, with empty tables. Use it to look into the database directly."""
     settings.database_url = TEST_URL
     with psycopg.connect(TEST_URL, autocommit=True) as connection:
-        connection.execute("TRUNCATE conversations, sessions, notifications, open_questions, learned_answers CASCADE")
+        connection.execute(
+            "TRUNCATE conversations, sessions, notifications, open_questions, learned_answers, alerts CASCADE"
+        )
         yield connection
 
 
