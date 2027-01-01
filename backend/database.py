@@ -1,7 +1,9 @@
-"""Chats, sessions and notification counters saved in PostgreSQL: all the SQL of the twin is in this file.
+"""Everything the twin saves in PostgreSQL: chats, sessions, notification counters and what it learns on Telegram.
+
+All the SQL of the twin is in this file.
 
 Used when there is a database address: DATABASE_URL on the laptop (docker compose sets it), or an SSM parameter
-on AWS (DATABASE_URL_PARAM). Otherwise server.py and tools.py use local files.
+on AWS (DATABASE_URL_PARAM). Otherwise server.py, tools.py and knowledge.py use local files.
 The tables are created by the migrations in migrations/versions/.
 
 Values are always passed separately from the SQL (the %s), never glued into it:
@@ -37,6 +39,13 @@ class ConversationSummary(TypedDict):
     id: str
     title: str | None
     updated_at: str
+
+
+class LearnedAnswer(TypedDict):
+    """A question Ahmed answered on Telegram: the twin uses it in its prompt"""
+
+    question: str
+    answer: str
 
 
 class NotYourConversationError(Exception):
@@ -190,6 +199,45 @@ def add_notification(conversation_id: str, kind: str) -> None:
             """,
             [conversation_id, kind],
         )
+
+
+# --- What the twin learns on Telegram (see knowledge.py) ----------------------------------------------
+
+
+def add_open_question(telegram_message_id: int, question: str) -> None:
+    with _connect() as connection:
+        connection.execute(
+            "INSERT INTO open_questions (telegram_message_id, question) VALUES (%s, %s)",
+            [telegram_message_id, _clean(question)],
+        )
+
+
+def open_questions() -> list[str]:
+    """The questions that Ahmed hasn't answered yet"""
+    with _connect() as connection:
+        rows = connection.execute("SELECT question FROM open_questions").fetchall()
+    return [question for (question,) in rows]
+
+
+def answer_question(telegram_message_id: int, answer: str) -> str | None:
+    """Turn the open question of this Telegram message into a learned answer. Returns the question, or None if unknown"""
+    with _connect() as connection:
+        # Both in one step: the question is only gone once its answer is saved
+        row = connection.execute(
+            """
+            WITH answered AS (DELETE FROM open_questions WHERE telegram_message_id = %s RETURNING question)
+            INSERT INTO learned_answers (question, answer) SELECT question, %s FROM answered RETURNING question
+            """,
+            [telegram_message_id, _clean(answer)],
+        ).fetchone()
+    return row[0] if row else None
+
+
+def learned_answers() -> list[LearnedAnswer]:
+    """Every answer, oldest first"""
+    with _connect() as connection:
+        rows = connection.execute("SELECT question, answer FROM learned_answers ORDER BY answered_at, id").fetchall()
+    return [{"question": question, "answer": answer} for question, answer in rows]
 
 
 # --- Sessions: who stays signed in (see auth.py). Only the hash of a token ever gets here --------------

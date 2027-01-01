@@ -50,10 +50,7 @@ def test_unknown_question_notifies_and_saves_pending(telegram):
     assert len(telegram) == 1
     assert "What was your first car?" in telegram[0]
     # The reply to Telegram message 1001 must be matchable to this question later
-    pending = knowledge.pop_pending(1001)
-    assert pending is not None
-    assert pending["question"] == "What was your first car?"
-    assert pending["session_id"] == "session-1"
+    assert knowledge.save_reply(1001, "A red Golf") == "What was your first car?"
 
 
 def test_unknown_question_is_truncated_before_sending(telegram):
@@ -121,7 +118,7 @@ def test_a_different_question_is_still_sent(telegram):
 
 def test_a_question_can_be_sent_again_once_the_first_message_was_answered(telegram):
     tools.record_unknown_question("session-1", "What was your first car?")
-    knowledge.pop_pending(1001)  # what happens when Ahmed replies
+    knowledge.save_reply(1001, "A red Golf")
 
     tools.record_unknown_question("session-1", "What was your first car?")
 
@@ -272,6 +269,21 @@ def test_a_sent_question_counts_as_sent_when_only_the_counting_fails(telegram, c
 
     assert result == {"status": "success"}  # it is on Ezz's phone: saying "error" would be wrong
     assert knowledge.is_pending("What was your first car?")
+    log = capsys.readouterr().out
+    assert "DATABASE PROBLEM" in log
+    assert "secret-host" not in log
+
+
+def test_a_sent_question_counts_as_sent_when_it_could_not_be_saved(telegram, chats, monkeypatch, capsys):
+    def fail(*args):
+        raise psycopg.OperationalError("connection to server at secret-host failed")
+
+    monkeypatch.setattr(database, "add_open_question", fail)
+
+    result = tools.record_unknown_question(str(uuid.uuid4()), "What was your first car?")
+
+    assert result == {"status": "success"}
+    assert len(telegram) == 1
     log = capsys.readouterr().out
     assert "DATABASE PROBLEM" in log
     assert "secret-host" not in log

@@ -204,7 +204,11 @@ def record_unknown_question(session_id: str, question: str | None) -> ToolResult
     if message_id is None:
         return {"status": "error", "message": "Could not record the question right now."}
 
-    save_pending(message_id, question, session_id)
+    try:
+        save_pending(message_id, question)
+    except psycopg.OperationalError as e:
+        # Ahmed has the question, but the twin won't recognise the reply to it
+        database.report_problem("Open question not saved", e)
     return {"status": "success"}
 
 

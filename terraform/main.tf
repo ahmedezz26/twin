@@ -28,17 +28,12 @@ locals {
   # shared by all environments because there is one bot
   telegram_param_prefix = "/${var.project_name}/telegram"
 
-  # Q&A the twin learns from Telegram replies - this bucket is created by hand, NOT by Terraform,
-  # so destroying an environment never wipes what the twin has learned
-  knowledge_bucket = "${var.project_name}-knowledge-${data.aws_caller_identity.current.account_id}"
-
   # What the backend reads as its settings (backend/config.py)
   backend_environment = merge(local.langfuse_environment, {
     CORS_ORIGINS                = var.use_custom_domain ? "https://${var.root_domain},https://www.${var.root_domain}" : "https://${aws_cloudfront_distribution.main.domain_name}"
     OPENROUTER_MODEL            = var.openrouter_model
     OPENROUTER_REASONING_EFFORT = var.openrouter_reasoning_effort
     OPENROUTER_API_KEY_PARAM    = local.openrouter_key_param
-    KNOWLEDGE_BUCKET            = local.knowledge_bucket
     # Parameter names only - the Lambda reads the values from SSM at runtime
     DATABASE_URL_PARAM            = local.database_url_param
     TELEGRAM_BOT_TOKEN_PARAM      = "${local.telegram_param_prefix}/bot_token"
@@ -156,29 +151,6 @@ resource "aws_iam_role_policy" "lambda_ssm_openrouter_key" {
           "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${local.telegram_param_prefix}/*",
         ]
       }
-    ]
-  })
-}
-
-# Allow the Lambda to use the knowledge bucket, and no other bucket
-resource "aws_iam_role_policy" "lambda_knowledge" {
-  name = "${local.name_prefix}-knowledge-bucket"
-  role = aws_iam_role.lambda_role.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-        Resource = "arn:aws:s3:::${local.knowledge_bucket}/*"
-      },
-      {
-        # Without it, S3 answers "access denied" instead of "not found" for a file that doesn't exist
-        Effect   = "Allow"
-        Action   = "s3:ListBucket"
-        Resource = "arn:aws:s3:::${local.knowledge_bucket}"
-      },
     ]
   })
 }

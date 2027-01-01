@@ -19,14 +19,14 @@ dependencies = [
 dev = [
     "alembic>=1.20.1",
     "httpx2>=2.13.1",
-    "moto[s3,ssm]>=5.2.3",
+    "moto[ssm]>=5.2.3",
     "mypy>=2.4.0",
     "pre-commit>=4.6.2",
     "pytest>=9.1.1",
     "pytest-cov>=7.1.0",
     "pyyaml>=6.0.3",
     "ruff>=0.17.0",
-    "types-boto3[s3,ssm]>=1.43.111",
+    "types-boto3[ssm]>=1.43.111",
     "types-pyyaml>=6.0.12.20260906",
 ]
 

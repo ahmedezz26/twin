@@ -64,7 +64,6 @@ def test_lambda_environment_set_by_terraform_is_valid(monkeypatch):
         "OPENROUTER_MODEL": "openai/gpt-6.1-terra-20261026",
         "OPENROUTER_REASONING_EFFORT": "medium",
         "OPENROUTER_API_KEY_PARAM": "/twin/openrouter_api_key",
-        "KNOWLEDGE_BUCKET": "twin-knowledge",
         "DATABASE_URL_PARAM": "/twin/dev/database_url",
         "AUTH_ISSUER": "https://accounts.google.com",
         "AUTH_AUDIENCE": "client-id.apps.googleusercontent.com",
