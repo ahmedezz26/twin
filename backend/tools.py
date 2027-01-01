@@ -6,7 +6,7 @@ import re
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import boto3
 import dns.exception
@@ -30,8 +30,10 @@ if TYPE_CHECKING:  # type stubs are a dev dependency: never imported at runtime 
 # What every tool returns to the model, e.g. {"status": "success"}
 ToolResult = dict[str, str]
 
-# Protects Ahmed's Telegram from being spammed through the twin
+# Protects Ahmed's Telegram from being spammed through the twin: at most this many of each kind in one conversation.
+# The kinds are counted separately, so that a visitor who asked many questions can still leave an email address.
 MAX_NOTIFICATIONS_PER_SESSION = 3
+NotificationKind = Literal["questions", "contacts"]
 # Visitor-supplied text is cut to this length before it is sent
 MAX_FIELD_LENGTH = 500
 
@@ -101,16 +103,16 @@ def send_telegram(text: str, reply_to_message_id: int | None = None) -> int | No
     return message_id
 
 
-# Per-session notification counter, stored next to the conversation memory
-def _limit_key(session_id: str) -> str:
-    return f"limits/{session_id}.json"
+# Per-session notification counters, one for each kind, stored next to the conversation memory
+def _limit_key(session_id: str, kind: NotificationKind) -> str:
+    return f"limits/{kind}/{session_id}.json"
 
 
-def _get_notification_count(session_id: str) -> int:
+def _get_notification_count(session_id: str, kind: NotificationKind) -> int:
     settings = get_settings()
     if settings.use_s3:
         try:
-            response = _s3().get_object(Bucket=settings.s3_bucket, Key=_limit_key(session_id))
+            response = _s3().get_object(Bucket=settings.s3_bucket, Key=_limit_key(session_id, kind))
             count: int = json.loads(response["Body"].read())["count"]
             return count
         except ClientError as e:
@@ -118,7 +120,7 @@ def _get_notification_count(session_id: str) -> int:
                 return 0
             raise
 
-    path = os.path.join(settings.memory_dir, _limit_key(session_id))
+    path = os.path.join(settings.memory_dir, _limit_key(session_id, kind))
     if not os.path.exists(path):
         return 0
     with open(path, "r") as f:
@@ -126,29 +128,32 @@ def _get_notification_count(session_id: str) -> int:
         return stored_count
 
 
-def _save_notification_count(session_id: str, count: int) -> None:
+def _save_notification_count(session_id: str, kind: NotificationKind, count: int) -> None:
     body = json.dumps({"count": count})
     settings = get_settings()
     if settings.use_s3:
         _s3().put_object(
-            Bucket=settings.s3_bucket, Key=_limit_key(session_id), Body=body, ContentType="application/json"
+            Bucket=settings.s3_bucket,
+            Key=_limit_key(session_id, kind),
+            Body=body,
+            ContentType="application/json",
         )
     else:
-        path = os.path.join(settings.memory_dir, _limit_key(session_id))
+        path = os.path.join(settings.memory_dir, _limit_key(session_id, kind))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as f:
             f.write(body)
 
 
-def _notify(session_id: str, text: str) -> int | None:
-    """Send a notification unless this conversation already used its quota"""
-    count = _get_notification_count(session_id)
+def _notify(session_id: str, kind: NotificationKind, text: str) -> int | None:
+    """Send a notification unless this conversation already used its quota for this kind"""
+    count = _get_notification_count(session_id, kind)
     if count >= MAX_NOTIFICATIONS_PER_SESSION:
-        print(f"Notification limit reached for session {session_id}")
+        print(f"Notification limit for {kind} reached for session {session_id}")
         return None
     message_id = send_telegram(text)
     if message_id is not None:
-        _save_notification_count(session_id, count + 1)
+        _save_notification_count(session_id, kind, count + 1)
     return message_id
 
 
@@ -194,14 +199,14 @@ def record_user_details(
             "message": "That email domain doesn't seem to receive email. Ask the user to double-check the address.",
         }
 
-    if _get_notification_count(session_id) >= MAX_NOTIFICATIONS_PER_SESSION:
+    if _get_notification_count(session_id, "contacts") >= MAX_NOTIFICATIONS_PER_SESSION:
         return {
             "status": "error",
             "message": "Limit reached: no more contact details can be saved in this conversation. Tell the user so.",
         }
 
     text = f"✍️ New contact from your digital twin\n\nName: {_truncate(name)}\nEmail: {email}\nNotes: {_truncate(notes)}"
-    if _notify(session_id, text) is None:
+    if _notify(session_id, "contacts", text) is None:
         return {"status": "error", "message": "Could not record the details right now."}
     return {"status": "success"}
 
@@ -215,7 +220,7 @@ def record_unknown_question(session_id: str, question: str | None) -> ToolResult
         print("Question already waiting for Ahmed's answer: not sent again")
         return {"status": "success"}
 
-    if _get_notification_count(session_id) >= MAX_NOTIFICATIONS_PER_SESSION:
+    if _get_notification_count(session_id, "questions") >= MAX_NOTIFICATIONS_PER_SESSION:
         return {"status": "error", "message": "Limit reached. Do not record more questions in this conversation."}
 
     text = (
@@ -223,7 +228,7 @@ def record_unknown_question(session_id: str, question: str | None) -> ToolResult
         f'"{question}"\n\n'
         "Reply to this message with the answer and your twin will learn it."
     )
-    message_id = _notify(session_id, text)
+    message_id = _notify(session_id, "questions", text)
     if message_id is None:
         return {"status": "error", "message": "Could not record the question right now."}
 

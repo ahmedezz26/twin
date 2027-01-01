@@ -166,7 +166,7 @@ flowchart LR
 | `record_unknown_question` | A professional question can't be answered from the available data | Sends the question to Telegram and stores it as *pending*, keyed by the Telegram message ID |
 | `record_user_details` | A visitor wants to get in touch and has given an email | Checks the email's format and that its domain receives email (DNS MX lookup), then sends the contact details to Telegram |
 
-Each conversation can trigger at most **three** Telegram notifications, which protects against spam.
+Each conversation can send at most **three** questions and **three** contacts to Telegram, which protects against spam. They are counted separately, so a visitor who asked many questions can still leave an email address.
 
 The email check rejects malformed addresses and invented domains, but it **cannot prove that a mailbox exists**. An address like `random-letters@gmail.com` passes, because `gmail.com` is a real mail domain. Only a confirmation email can truly verify an address. If the DNS lookup itself fails, the address is accepted so that real leads are not lost.
 
