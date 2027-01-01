@@ -77,6 +77,7 @@ jobs:
         run: ./scripts/deploy.sh "$ENVIRONMENT"
         env:
           DEFAULT_AWS_REGION: ${{ secrets.DEFAULT_AWS_REGION }}
+          TF_VAR_langfuse_public_key: ${{ secrets.LANGFUSE_PUBLIC_KEY }} # Without it: no traces
 
       - name: Get Deployment URLs
         id: deploy_outputs

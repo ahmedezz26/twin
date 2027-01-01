@@ -35,6 +35,7 @@ SAFE_DEFAULTS: dict[str, Any] = {
     "knowledge_bucket": "",
     "langfuse_public_key": "",
     "langfuse_secret_key": None,
+    "langfuse_secret_key_param": "",
     "openrouter_api_key": None,
     "openrouter_api_key_param": "",
     "telegram_bot_token": None,

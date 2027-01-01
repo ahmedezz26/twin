@@ -20,6 +20,10 @@ locals {
   # It must exist before a deploy: without it the chat can't save or load conversations
   database_url_param = "/${var.project_name}/${var.environment}/database_url"
 
+  # SSM parameter holding the secret key of the Langfuse project - also created by hand.
+  # Without it the twin answers as always, but records nothing
+  langfuse_secret_key_param = "/${var.project_name}/${var.environment}/langfuse_secret_key"
+
   # Telegram bot settings (bot token, webhook secret, chat id) - also created by hand in SSM,
   # shared by all environments because there is one bot
   telegram_param_prefix = "/${var.project_name}/telegram"
@@ -29,7 +33,7 @@ locals {
   knowledge_bucket = "${var.project_name}-knowledge-${data.aws_caller_identity.current.account_id}"
 
   # What the backend reads as its settings (backend/config.py)
-  backend_environment = {
+  backend_environment = merge(local.langfuse_environment, {
     CORS_ORIGINS                = var.use_custom_domain ? "https://${var.root_domain},https://www.${var.root_domain}" : "https://${aws_cloudfront_distribution.main.domain_name}"
     S3_BUCKET                   = aws_s3_bucket.memory.id
     USE_S3                      = "true"
@@ -47,6 +51,16 @@ locals {
     AUTH_ISSUER   = "https://accounts.google.com"
     AUTH_AUDIENCE = "91984747500-cs3cebmt04rr0553ksabc3u3mciutqi2.apps.googleusercontent.com"
     AUTH_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
+  })
+
+  # Traces of the chats whose visitors agreed to it (backend/tracing.py), on Langfuse's servers in the EU:
+  # the page promises that. Without the public key, e.g. in a deploy from a laptop, nothing is recorded
+  langfuse_environment = var.langfuse_public_key == "" ? {} : {
+    LANGFUSE_PUBLIC_KEY       = var.langfuse_public_key
+    LANGFUSE_SECRET_KEY_PARAM = local.langfuse_secret_key_param
+    LANGFUSE_BASE_URL         = "https://cloud.langfuse.com"
+    LANGFUSE_ENVIRONMENT      = "live"
+    LANGFUSE_RELEASE          = var.release
   }
 
   common_tags = {
@@ -149,7 +163,7 @@ resource "aws_iam_role_policy_attachment" "lambda_basic" {
   role       = aws_iam_role.lambda_role.name
 }
 
-# Allow the Lambda to read only the OpenRouter API key, the database address and the Telegram parameters
+# Allow the Lambda to read only the OpenRouter API key, the database address, Langfuse's key and the Telegram parameters
 resource "aws_iam_role_policy" "lambda_ssm_openrouter_key" {
   name = "${local.name_prefix}-read-openrouter-key"
   role = aws_iam_role.lambda_role.id
@@ -163,6 +177,7 @@ resource "aws_iam_role_policy" "lambda_ssm_openrouter_key" {
         Resource = [
           "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${local.openrouter_key_param}",
           "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${local.database_url_param}",
+          "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${local.langfuse_secret_key_param}",
           "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${local.telegram_param_prefix}/*",
         ]
       }

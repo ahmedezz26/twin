@@ -72,9 +72,10 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
     database_url_param: str = ""
 
-    # Traces of every answer in Langfuse (see tracing.py). Off without the two keys
+    # Traces of the answers in Langfuse (see tracing.py). Off without the two keys
     langfuse_public_key: str = ""
     langfuse_secret_key: SecretStr | None = None
+    langfuse_secret_key_param: str = ""
     langfuse_base_url: str = "http://localhost:3000"
     langfuse_environment: str = "local"
     langfuse_release: str = ""  # the version of the code, e.g. a commit
@@ -100,6 +101,7 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _langfuse_has_both_keys(self) -> "Settings":
         secret_key = self.langfuse_secret_key and self.langfuse_secret_key.get_secret_value()
+        secret_key = secret_key or self.langfuse_secret_key_param
         if bool(self.langfuse_public_key) != bool(secret_key):
             raise ValueError("LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY must be set together")
         return self

@@ -14,6 +14,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from config import get_settings
+from ssm_secrets import get_secret
 
 MAX_AGE_DAYS = 25
 # On the free plan, the API finds nothing older than this. MAX_AGE_DAYS is lower, to leave 5 days
@@ -31,8 +32,7 @@ def _has_keys() -> bool:
 
 def _call(method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
     settings = get_settings()
-    secret_key = settings.langfuse_secret_key.get_secret_value() if settings.langfuse_secret_key else ""
-    keys = base64.b64encode(f"{settings.langfuse_public_key}:{secret_key}".encode()).decode()
+    keys = base64.b64encode(f"{settings.langfuse_public_key}:{get_secret('langfuse_secret_key')}".encode()).decode()
     request = urllib.request.Request(  # noqa: S310 - the address comes from our own settings
         f"{settings.langfuse_base_url.rstrip('/')}/api/public/{path}",
         method=method,

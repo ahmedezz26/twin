@@ -7,10 +7,15 @@ One question = one trace:
     <name of the tool>   what the model asked the tool to do, and the result
     save-exchange        saved or not
 
-Off unless both LANGFUSE_*_KEY settings are set: then a Step does nothing, and langfuse isn't even imported.
+Only for a visitor who agreed to it, on the first screen of the page; server.py uses OFF for everyone else.
+Email addresses and phone numbers are removed from every step before it is sent (redact).
+
+Off unless both Langfuse keys are set: then a Step does nothing, and langfuse isn't even imported.
 Tracing must never disturb an answer: every problem in here is caught, and only its type is logged.
 """
 
+import json
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -22,6 +27,8 @@ from openai.types import CompletionUsage
 from openai.types.chat import ChatCompletionChunk
 
 from config import get_settings
+from resources import profile
+from ssm_secrets import get_secret
 
 # How long an unreachable Langfuse may hold up the end of an answer
 SEND_TIMEOUT_SECONDS = 3
@@ -38,22 +45,94 @@ def _safely() -> Iterator[None]:
         print(f"Tracing problem: {type(e).__name__}")
 
 
+EMAIL = re.compile(r"[\w.+%-]+@[\w-]+(?:\.[\w-]+)+")
+# Two kinds of phone numbers. \d also finds Arabic digits
+PHONE = re.compile(
+    r"""
+    (?P<other>                                            # looks like a phone number, but isn't one:
+        \d{4}-\d\d-\d\d(?:T[\d:.]+)?                      #   2022-09-01, also with a time
+      | \d{1,2}[./-]\d{1,2}[./-]\d{4}(?!\d)               #   01.09.2022
+      | \b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b  #   the id of a chat
+      | \b(?=\d*[a-f])[0-9a-f]{12,40}\b                  #   the hash of a prompt or a commit
+      | \bgen-\d+-\w+                                    #   the id of an answer at OpenRouter
+    )
+    | (?<!\d)(?<!\d[.,])(?:
+        \(?(?:\+[ (]?\d|[0٠۰])(?:[ \u00a0().\-–/]{0,3}\d){6,14}  # starts with + or 0: 0151/234567, +49 (0)151 ...
+      | \d(?:[ \u00a0-]?\d){8,14}                                # any other long number: 151 2345 6789
+    )(?!\d)
+    """,
+    re.VERBOSE,
+)
+
+
+def _digits(text: str) -> str:
+    return re.sub(r"\D", "", text)
+
+
+# What the twin's own profile says is public, and whoever checks an answer has to see it:
+# its email address, and the numbers of its patents, which look like phone numbers
+PUBLIC_EMAILS = set(EMAIL.findall(profile))
+PUBLIC_NUMBERS = {_digits(found[0]) for found in PHONE.finditer(profile) if not found["other"]}
+
+
+def _replace_number(found: re.Match[str]) -> str:
+    return found[0] if found["other"] or _digits(found[0]) in PUBLIC_NUMBERS else "[phone number]"
+
+
+def redact(data: Any) -> Any:
+    """The same data without email addresses and phone numbers, as far as they can be recognised"""
+    if isinstance(data, dict):
+        return {key: redact(value) for key, value in data.items()}
+    if isinstance(data, list):
+        return [redact(value) for value in data]
+    if not isinstance(data, str):
+        return data
+    if data.startswith(("{", "[")):
+        # JSON in a text, e.g. what the model wrote for a tool. Inside it, "\n" and Arabic digits can be escaped
+        try:
+            return json.dumps(redact(json.loads(data)), ensure_ascii=False)
+        except ValueError:
+            pass
+    data = EMAIL.sub(lambda found: found[0] if found[0] in PUBLIC_EMAILS else "[email address]", data)
+    return PHONE.sub(_replace_number, data)
+
+
+def _redact_steps(*, params: Any) -> Any:
+    """Langfuse calls this right before it sends. If it fails, Langfuse sends nothing"""
+    from langfuse.types import MaskOtelSpansResult, OtelSpanPatch
+
+    return MaskOtelSpansResult(
+        span_patches={
+            # The id of the chat stays as it is in any case: it is needed to delete the traces of a chat
+            step_id: OtelSpanPatch(
+                set_attributes={name: redact(value) for name, value in step.attributes.items() if name != "session.id"}
+            )
+            for step_id, step in params.spans.items()
+        }
+    )
+
+
+def new_client(**options: Any) -> Any:
+    """`options` are for the tests, which don't send anything"""
+    from langfuse import Langfuse
+
+    settings = get_settings()
+    return Langfuse(
+        public_key=settings.langfuse_public_key,
+        secret_key=get_secret("langfuse_secret_key"),
+        base_url=settings.langfuse_base_url,
+        environment=settings.langfuse_environment,
+        release=settings.langfuse_release or None,
+        timeout=SEND_TIMEOUT_SECONDS,
+        mask_otel_spans=_redact_steps,
+        **options,
+    )
+
+
 def _get_client() -> Any:
     global _client
-    settings = get_settings()
-    if not settings.langfuse_public_key or settings.langfuse_secret_key is None:
-        return None
-    if _client is None:
-        from langfuse import Langfuse
-
-        _client = Langfuse(
-            public_key=settings.langfuse_public_key,
-            secret_key=settings.langfuse_secret_key.get_secret_value(),
-            base_url=settings.langfuse_base_url,
-            environment=settings.langfuse_environment,
-            release=settings.langfuse_release or None,
-            timeout=SEND_TIMEOUT_SECONDS,
-        )
+    if _client is None and get_settings().langfuse_public_key and get_secret("langfuse_secret_key"):
+        _client = new_client()
     return _client
 
 

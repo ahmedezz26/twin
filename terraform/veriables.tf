@@ -68,3 +68,15 @@ variable "root_domain" {
   type        = string
   default     = ""
 }
+
+variable "langfuse_public_key" {
+  description = "Public key of the Langfuse project for the traces. Empty: no traces"
+  type        = string
+  default     = ""
+}
+
+variable "release" {
+  description = "Commit that is deployed, shown in every trace. Set by the deploy script"
+  type        = string
+  default     = ""
+}

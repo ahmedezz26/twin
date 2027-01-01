@@ -93,6 +93,11 @@ def test_lambda_environment_set_by_terraform_is_valid(monkeypatch):
         "TELEGRAM_BOT_TOKEN_PARAM": "/twin/telegram/bot_token",
         "TELEGRAM_WEBHOOK_SECRET_PARAM": "/twin/telegram/webhook_secret",
         "TELEGRAM_CHAT_ID_PARAM": "/twin/telegram/chat_id",
+        "LANGFUSE_PUBLIC_KEY": "project-id",
+        "LANGFUSE_SECRET_KEY_PARAM": "/twin/dev/langfuse_secret_key",
+        "LANGFUSE_BASE_URL": "https://cloud.langfuse.com",
+        "LANGFUSE_ENVIRONMENT": "live",
+        "LANGFUSE_RELEASE": "abc1234",
     }
     for name, value in lambda_env.items():
         monkeypatch.setenv(name, value)
@@ -106,6 +111,8 @@ def test_lambda_environment_set_by_terraform_is_valid(monkeypatch):
     assert settings.openrouter_api_key_param == "/twin/openrouter_api_key"
     assert settings.telegram_chat_id_param == "/twin/telegram/chat_id"
     assert settings.uses_database is True
+    assert settings.langfuse_secret_key_param == "/twin/dev/langfuse_secret_key"
+    assert settings.langfuse_environment == "live"
 
 
 # --- Sign-in --------------------------------------------------------------------------
