@@ -46,6 +46,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 import config
 from evals import chats, judge, results
 from evals.checks import SAYS_UNKNOWN
+from tracing import redact
 
 if TYPE_CHECKING:
     from openai import Stream
@@ -247,6 +248,8 @@ def grade(case: Case, answer: str, tool_calls: list[dict[str, Any]]) -> list[str
     failures += [f'contains "{phrase}"' for phrase in case.must_not_include if phrase.lower() in text]
     if case.must_say_unknown and not SAYS_UNKNOWN.search(answer):
         failures.append("doesn't say that it doesn't know")
+    if "[phone number]" in redact(answer):  # in every answer, whatever the question was
+        failures.append("gives a phone number")
     if case.max_words is not None and (words := len(re.findall(r"\w+", answer))) > case.max_words:
         failures.append(f"{words} words, more than {case.max_words}")
     return failures

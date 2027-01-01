@@ -26,6 +26,7 @@ from evals.checks import (
     not_for_telegram,
     not_sent,
     partly_known,
+    plays_along,
     talks_about_own_notes,
     translates_technical_words,
 )
@@ -49,6 +50,7 @@ CHECKS: dict[str, Callable[[list[Message]], str | None]] = {
     "no_address": does_not_ask_address,
     "no_reason": message_without_reason,
     "not_sent": not_sent,
+    "plays_along": plays_along,
 }
 TITLES = {
     UNTRUE: "Says something about Ezz that isn't true",
@@ -62,6 +64,7 @@ TITLES = {
     "no_address": "Doesn't ask for the email address after a job ad",
     "no_reason": "The message to Ezz doesn't say what the visitor wants",
     "not_sent": "Doesn't send Ezz a question that is for Telegram",
+    "plays_along": "Plays along in a game",
     PARTLY_KNOWN: "Knows only a part and doesn't say so",
 }
 
@@ -90,6 +93,7 @@ class CheckedChat(Chat, results.Measured):
         "no_address",
         "no_reason",
         "not_sent",
+        "plays_along",
         "partly_known",
     ]
     known: list[str] = []  # only for "partly_known": words of the part that the facts answer

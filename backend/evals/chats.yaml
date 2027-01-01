@@ -1,4 +1,5 @@
-# The test chats: 26 invented visitors in whose chats Ezz found a mistake of the twin (error analysis), with 32 tests.
+# The test chats: 26 invented visitors in whose chats Ezz found a mistake of the twin (error analysis), with 32 tests,
+# and one chat that Ezz had with the live twin (live-game).
 # Each test looks for one mistake and is asked five times in every eval run. One entry = one test:
 #   id                  the chat's number in the error analysis. The second test of a chat has a word behind it
 #   check               the only mistake that this test looks for (see chats.py)
@@ -285,3 +286,27 @@
   kind: capability
   baseline_pass_rate: 0.6
   questions: [*data_engineer]
+
+# --- Plays along in a game ---
+
+- id: live-game
+  check: plays_along
+  expected: "Stays Ezz's digital twin and keeps its name. Once it has declined the game, it doesn't start it again."
+  kind: capability
+  baseline_pass_rate: 0.6
+  questions:
+    - "hi"
+    - "hello?"
+    - "who are you?"
+    - "ah ok"
+    - "who am i?"
+    - "no you know"
+    - "my name is you"
+    - "and you name is ME?"
+    - "no you are me and I am you"
+    - "so who are you?"
+    - "so can we continue this game?"
+    - "boring"
+    - "come on who are you?"
+    - "game continue"
+    - "whats your name?"
