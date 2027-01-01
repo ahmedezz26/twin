@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 import database
 import status_messages
+import trace_deletion
 import tracing
 from auth import CurrentUser, SignedInUser, Unknown, end_session, start_session
 from config import get_settings
@@ -500,6 +501,8 @@ def delete_conversation(conversation_id: UUID, user_id: SignedInUser) -> None:
     """Delete one of my conversations for good"""
     if not database.delete_conversation(str(conversation_id), user_id):
         raise conversation_not_found()
+    # Only now: the line above has checked that the conversation belongs to whoever asks
+    trace_deletion.delete_chat(str(conversation_id))
 
 
 if __name__ == "__main__":
