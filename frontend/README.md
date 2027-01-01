@@ -1,36 +1,42 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# The twin's page
 
-## Getting Started
+The chat page of the [AI Digital Twin](../README.md): Next.js, React, Tailwind CSS and TypeScript. It's built into plain files (`output: "export"`), which CloudFront serves from S3. There is no server behind the page itself: everything else comes from the backend in `../backend`.
 
-First, run the development server:
+## Start it
+
+With the backend, from the root of the repository:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+./scripts/dev.sh
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Only the page, on http://localhost:3000. It expects the backend on http://localhost:8000:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm ci
+npm run dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`NEXT_PUBLIC_API_URL` is the backend's address. The deploy script writes it into `.env.production`.
 
-## Learn More
+## Where things are
 
-To learn more about Next.js, take a look at the following resources:
+| Path | What it does |
+|---|---|
+| `app/` | The page, its frame and the styles |
+| `components/twin.tsx` | The chat. The other components are its parts: consent, thumbs, sidebar, account, portrait |
+| `lib/chat-stream.ts` | Reads the streamed answer and paces the words |
+| `lib/sign-in.ts` | Who is signed in; sends the token with every request |
+| `lib/conversations.ts`, `lib/open-chat.ts` | The past chats, and the chat that comes back after a refresh |
+| `lib/reading-consent.ts`, `lib/thumbs.ts` | Whether this chat may be read, and the thumbs on its answers |
+| `scripts/add-csp.mjs` | Runs after every build and writes the Content Security Policy into the pages |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Before a pull request
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+npm run lint
+npm test
+npm run build
+```
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+A new script, API or image from another address is blocked by the Content Security Policy until it's listed in `scripts/add-csp.mjs`. This only shows in the built page, not in `npm run dev`.
