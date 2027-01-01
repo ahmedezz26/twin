@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=REPO_DIR / ".env",
         env_file_encoding="utf-8",
-        extra="ignore",  # .env also holds deploy-only variables (AWS_ACCOUNT_ID, PROJECT_NAME...)
+        extra="ignore",  # .env also holds a key that only the evals read (EVALS_OPENROUTER_API_KEY)
         validate_assignment=True,  # settings.x = value is validated too (tests do this)
     )
 
