@@ -10,6 +10,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx2
+import jwt
 import pytest
 from openai import APIConnectionError
 from openai.types.chat import ChatCompletionChunk
@@ -49,7 +50,7 @@ class Recorded:
 def traces(settings, monkeypatch):
     """Tracing switched on. Call it for the finished steps, in the order they ended"""
     # Both at once: one key alone is refused
-    keys = {"langfuse_public_key": "pk-test", "langfuse_secret_key": SecretStr("sk-test")}
+    keys = {"langfuse_public_key": "pk-test", "langfuse_secret_key": SecretStr("sk-test-" + "0" * 32)}
     monkeypatch.setattr(config, "_settings", settings.model_copy(update=keys))
     monkeypatch.setattr(tracing, "_client", tracing.new_client(span_exporter=EXPORTER))
     EXPORTER.clear()
@@ -292,9 +293,20 @@ def test_one_key_alone_is_refused():
 def test_without_consent_nothing_is_sent(client, llm, traces, answer):
     llm.answers = [text_stream("At Acme.")]
 
-    assert names(ask_like_an_old_page(client, **answer))[-1] == "done"
+    name, done = ask_like_an_old_page(client, **answer)[-1]
 
+    assert name == "done"
+    assert done["rating_ticket"] is None  # nothing is recorded, so there is nothing to rate
     assert traces() == []
+
+
+def test_a_recorded_answer_can_be_rated(client, llm, traces):
+    llm.answers = [text_stream("At Acme.")]
+
+    _, done = ask(client)[-1]
+
+    rated = jwt.decode(done["rating_ticket"], options={"verify_signature": False})["trace"]
+    assert rated == f"{traces()[-1].trace_id:032x}"
 
 
 def test_the_visitor_sees_a_sign_of_life_before_tracing_starts(llm, traces, monkeypatch):

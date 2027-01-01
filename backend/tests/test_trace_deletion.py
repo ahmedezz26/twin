@@ -30,6 +30,7 @@ class FakeLangfuse:
         self.pages: list[list[str]] = [[]]
         self.searches = []
         self.deleted = []  # one list of ids per request
+        self.thumbs: dict[str, int] = {}  # trace id -> how many days ago
         self.error = None
 
     def urlopen(self, request, timeout=None):
@@ -37,6 +38,8 @@ class FakeLangfuse:
         if self.error:
             raise self.error
         url = urlsplit(request.full_url)
+        if "scores" in url.path:
+            return self._scores(request.get_method(), url)
         if request.get_method() == "DELETE":
             assert url.path == "/api/public/traces"
             self.deleted.append(json.loads(request.data)["traceIds"])
@@ -47,6 +50,21 @@ class FakeLangfuse:
         page = int(search.get("cursor", "0"))
         more = {"cursor": str(page + 1)} if page + 1 < len(self.pages) else {}
         return FakeResponse({"data": [{"id": "step", "traceId": trace} for trace in self.pages[page]], "meta": more})
+
+    def _scores(self, method, url):
+        """Langfuse keeps a score when its trace is deleted. One score per page, to see that all pages are read"""
+        if method == "DELETE":
+            del self.thumbs[url.path.removeprefix("/api/public/scores/thumb-")]
+            return FakeResponse({"message": "ok"})
+        search = {name: values[0] for name, values in parse_qs(url.query).items()}
+        assert (url.path, search["name"]) == ("/api/public/v3/scores", "visitor_thumb")
+        traces = search["traceId"].split(",") if "traceId" in search else list(self.thumbs)
+        assert len(traces) <= 100  # a longer address may be refused
+        oldest = days_ago(search["toTimestamp"]) if "toTimestamp" in search else 0
+        found = [trace for trace in traces if self.thumbs.get(trace, -1) >= oldest]
+        start = int(search.get("cursor", "0"))
+        more = {"cursor": str(start + 1)} if start + 1 < len(found) else {}
+        return FakeResponse({"data": [{"id": f"thumb-{trace}"} for trace in found[start : start + 1]], "meta": more})
 
 
 @pytest.fixture
@@ -119,6 +137,14 @@ def test_the_daily_job_says_when_it_has_no_keys(capsys):
     assert capsys.readouterr().out == "Nothing deleted: there are no Langfuse keys.\n"
 
 
+def test_old_thumbs_are_deleted_even_when_their_trace_is_gone(langfuse):
+    langfuse.thumbs = {"a": 26, "b": 29, "new": 24}
+
+    trace_deletion.delete_older_than(25)
+
+    assert langfuse.thumbs == {"new": 24}
+
+
 # --- One chat ------------------------------------------------------------------------
 
 
@@ -131,6 +157,15 @@ def test_deleting_a_chat_deletes_only_its_traces(langfuse):
     assert search["sessionId"] == CHAT
     assert days_ago(search["toStartTime"]) == pytest.approx(0, abs=0.01)  # also a trace from a moment ago
     assert langfuse.deleted == [["a", "b"]]
+
+
+def test_a_deleted_chat_takes_its_thumbs_along(langfuse):
+    langfuse.pages = [[str(number) for number in range(150)]]
+    langfuse.thumbs = {"0": 0, "149": 3, "of another chat": 1}
+
+    trace_deletion.delete_chat(CHAT)
+
+    assert langfuse.thumbs == {"of another chat": 1}
 
 
 def test_deleting_a_chat_never_fails_and_logs_only_the_kind_of_problem(langfuse, capsys):

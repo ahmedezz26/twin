@@ -6,7 +6,8 @@ import { API_URL, apiFetch } from './sign-in.ts';
 export type ChatEvent =
     | { type: 'status'; texts: string[] } // playful lines to show while waiting
     | { type: 'token'; text: string } // the next piece of the answer
-    | { type: 'done'; session_id: string } // the answer is complete and saved
+    // The answer is complete and saved. With the ticket it can be rated; null in a chat that isn't recorded
+    | { type: 'done'; session_id: string; rating_ticket?: string | null }
     | { type: 'error'; message: string }; // something failed after the stream had started
 
 /** Turns the raw bytes into events. The network can cut them anywhere, even inside a letter. */

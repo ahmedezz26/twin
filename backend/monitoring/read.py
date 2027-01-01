@@ -2,6 +2,9 @@
 
     ./scripts/read_chats.sh --days 7
 
+The random chats show how often the twin makes a mistake. Every other chat with a thumbs down is read too, because a
+mistake is more likely there, but counted separately: together they would make the twin look worse than it is.
+
 Only chats whose visitors agreed to it on the first screen are in Langfuse. The chats are saved outside the
 repository, which is public, and never printed here. A copy doesn't live longer than the original: what is gone
 from Langfuse, because of its age or because its visitor deleted it, is removed here at the next start.
@@ -52,7 +55,11 @@ def clean_up(folder: Folder) -> dict[str, dict[str, datetime]]:
 
 def ask_how_many() -> int:
     while True:
-        typed = input(f"How many do you want to read? (Enter: {USUAL_COUNT}) ").strip() or str(USUAL_COUNT)
+        try:
+            typed = input(f"How many do you want to read? (Enter: {USUAL_COUNT}) ").strip() or str(USUAL_COUNT)
+        except EOFError:  # started by another program, without a keyboard
+            print(USUAL_COUNT)
+            return USUAL_COUNT
         if typed.isdecimal():
             return int(typed)
         print("Please type a number.")
@@ -77,11 +84,21 @@ def main(arguments: list[str] | None = None) -> None:
         raise SystemExit(f"Port {options.port} is in use: the page is probably still open. Close it first.") from None
 
     oldest = datetime.now(UTC) - timedelta(days=options.days)
-    recent = [chat for chat, traces in clean_up(folder).items() if max(traces.values()) >= oldest]
+    recent = {chat: traces for chat, traces in clean_up(folder).items() if max(traces.values()) >= oldest}
     new = folder.unread(recent)
-    print(f"{len(recent)} chat{'s' * (len(recent) != 1)} in the last {options.days} days, {len(new)} of them new.")
+    rated = chats.find_thumbs()
+    disliked = {chat for chat in new if any(rated.get(trace) is False for trace in recent[chat])}
+    print(
+        f"{len(recent)} chat{'s' * (len(recent) != 1)} in the last {options.days} days, {len(new)} of them new, "
+        f"{len(disliked)} with a thumbs down."
+    )
     if new:
-        folder.add(chats.download(chats.pick(new, ask_how_many() if options.count is None else options.count)))
+        # From all new chats, also those with a thumbs down: without them, the twin would look better than it is
+        random = set(chats.pick(new, ask_how_many() if options.count is None else options.count))
+        downloaded = chats.download([*(random | disliked)], rated)
+        for chat in downloaded:
+            chat["random"] = chat["session"] in random
+        folder.add(sorted(downloaded, key=lambda chat: chat["session"] not in disliked))  # those first
     if not folder.load("records"):
         server.server_close()
         print("There is nothing to read.")

@@ -65,21 +65,30 @@ def steps(chat, number, question, days_ago=0.0, answer="At Acme.", tool=None, **
 class FakeLangfuse:
     def __init__(self):
         self.steps = []
-        self.searches = []
+        self.thumbs: dict[str, bool] = {}  # trace id -> up?
 
     def urlopen(self, request, timeout=None):
         assert timeout is not None
         url = urlsplit(request.full_url)
+        if url.path == "/api/public/v3/scores":
+            return FakeResponse(self._scores({name: values[0] for name, values in parse_qs(url.query).items()}))
         if request.get_method() == "DELETE":
             gone = json.loads(request.data)["traceIds"]
             self.steps = [step for step in self.steps if step["traceId"] not in gone]
             return FakeResponse({"message": "ok"})
         search = {name: values[0] for name, values in parse_qs(url.query).items()}
-        self.searches.append(search)
         found = [step for step in self.steps if self._fits(step, search)]
         start, size = int(search.get("cursor", 0)), 3  # small pages, so every test also reads the next one
         more = {"cursor": str(start + size)} if start + size < len(found) else {}
         return FakeResponse({"data": found[start : start + size], "meta": more})
+
+    def _scores(self, search):
+        if "toTimestamp" in search:
+            return {"data": [], "meta": {}}  # old ones, to delete: see test_trace_deletion.py
+        assert (search["name"], search["environment"], search["fields"]) == ("visitor_thumb", "live", "subject")
+        found = [{"value": up, "subject": {"kind": "trace", "id": trace}} for trace, up in self.thumbs.items()]
+        start = int(search.get("cursor", 0))
+        return {"data": found[start : start + 1], "meta": {"cursor": str(start + 1)} if start + 1 < len(found) else {}}
 
     @staticmethod
     def _fits(step, search):
@@ -143,7 +152,7 @@ def test_a_downloaded_chat_has_everything_that_the_page_shows(langfuse):
         *steps("chat", 1, "Where do you work?"),
     ]
 
-    [chat] = chats.download(["chat"])
+    [chat] = chats.download(["chat"], {})
 
     assert [message["question"] for message in chat["messages"]] == ["Where do you work?", "And your favourite toy?"]
     assert chat["prompt"] == PROMPT
@@ -167,7 +176,7 @@ def test_an_answer_that_failed_says_so(langfuse):
     }
     langfuse.steps = steps("chat", 1, "Hi", **failed)
 
-    [chat] = chats.download(["chat"])
+    [chat] = chats.download(["chat"], {})
 
     assert chat["messages"][0]["error"] == "HTTPException: 504"
     assert chat["messages"][0]["result"] == "error"
@@ -229,9 +238,9 @@ def job(langfuse, tmp_path, monkeypatch):
     """Runs the job without opening a browser; `typed` is what the reader types"""
     monkeypatch.setattr(read, "show", lambda server: server.server_close())
 
-    def run(*arguments, typed=()):
+    def run(*arguments, typed=(), keyboard=None):
         answers = iter(typed)
-        monkeypatch.setattr("builtins.input", lambda question: next(answers))
+        monkeypatch.setattr("builtins.input", keyboard or (lambda question: next(answers)))
         read.main(["--folder", str(tmp_path / "chats"), "--port", "0", *arguments])
         return Folder(tmp_path / "chats")
 
@@ -258,6 +267,14 @@ def test_enter_alone_takes_ten(langfuse, job):
     assert len(job(typed=[""]).load("records")) == 10
 
 
+def test_without_a_keyboard_it_takes_ten_instead_of_asking(langfuse, job):
+    def no_keyboard(question):
+        raise EOFError
+
+    langfuse.steps = [step for n in range(12) for step in steps(f"chat{n}", 1, "Hi")]
+    assert len(job(keyboard=no_keyboard).load("records")) == 10
+
+
 def test_without_new_chats_it_shows_the_ones_from_before(langfuse, job, capsys):
     langfuse.steps = steps("chat", 1, "Hi")
     job(typed=["1"])
@@ -266,6 +283,32 @@ def test_without_new_chats_it_shows_the_ones_from_before(langfuse, job, capsys):
 
     assert len(folder.load("records")) == 1
     assert "1 chat in the last 7 days, 0 of them new" in capsys.readouterr().out
+
+
+def test_every_chat_with_a_thumbs_down_is_read_on_top_of_the_random_ones(langfuse, job, capsys):
+    langfuse.steps = [step for n in range(20) for step in steps(f"chat{n}", 1, "Hi") + steps(f"chat{n}", 2, "And?")]
+    langfuse.thumbs = {"chat3-2": False, "chat7-1": False, "chat7-2": True, "chat9-1": True}
+
+    folder = job(typed=["4"])
+
+    records = {chat["session"]: chat for chat in folder.load("records")}
+    assert sum(chat["random"] for chat in records.values()) == 4
+    assert {session for session, chat in records.items() if not chat["random"]} <= {"chat3", "chat7"}
+    assert {"chat3", "chat7"} <= set(records)
+    assert [message["thumb"] for message in records["chat7"]["messages"]] == [False, True]
+    assert [message["thumb"] for message in records["chat3"]["messages"]] == [None, False]
+    first_two = [chat["session"] for chat in folder.load("records")][:2]
+    assert set(first_two) == {"chat3", "chat7"}  # read first
+    assert "20 of them new, 2 with a thumbs down" in capsys.readouterr().out
+
+
+def test_chats_with_a_thumbs_down_have_the_same_chance_to_be_a_random_one(langfuse, job):
+    langfuse.steps = [step for n in range(3) for step in steps(f"chat{n}", 1, "Hi")]
+    langfuse.thumbs = {"chat0-1": False}
+
+    folder = job(typed=["3"])  # all of them: without the one with the thumb, the twin would look too good
+
+    assert all(chat["random"] for chat in folder.load("records"))
 
 
 def test_without_any_chat_it_stops(langfuse, job, capsys):

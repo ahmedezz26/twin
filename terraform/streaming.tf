@@ -10,6 +10,10 @@ locals {
     "GET /health"            = { resource = aws_api_gateway_resource.health.id, method = "GET" }
     "POST /telegram-webhook" = { resource = aws_api_gateway_resource.telegram_webhook.id, method = "POST" }
 
+    # A thumb up or down on an answer
+    "POST /feedback"    = { resource = aws_api_gateway_resource.feedback.id, method = "POST" }
+    "OPTIONS /feedback" = { resource = aws_api_gateway_resource.feedback.id, method = "OPTIONS" }
+
     # Signing in and out
     "POST /session"    = { resource = aws_api_gateway_resource.session.id, method = "POST" }
     "DELETE /session"  = { resource = aws_api_gateway_resource.session.id, method = "DELETE" }
@@ -76,6 +80,12 @@ resource "aws_api_gateway_resource" "telegram_webhook" {
   rest_api_id = aws_api_gateway_rest_api.main.id
   parent_id   = aws_api_gateway_rest_api.main.root_resource_id
   path_part   = "telegram-webhook"
+}
+
+resource "aws_api_gateway_resource" "feedback" {
+  rest_api_id = aws_api_gateway_rest_api.main.id
+  parent_id   = aws_api_gateway_rest_api.main.root_resource_id
+  path_part   = "feedback"
 }
 
 resource "aws_api_gateway_resource" "session" {
