@@ -6,15 +6,9 @@ Langfuse's free plan never deletes anything by itself. So a GitHub job runs this
 Only numbers are printed, never an id or a text: the logs of a public repository can be read by anyone.
 """
 
-import base64
-import json
-import urllib.request
 from datetime import UTC, datetime, timedelta
-from typing import Any
-from urllib.parse import urlencode
 
-from config import get_settings
-from ssm_secrets import get_secret
+import langfuse_api
 
 MAX_AGE_DAYS = 25
 # On the free plan, the API finds nothing older than this. MAX_AGE_DAYS is lower, to leave 5 days
@@ -23,25 +17,6 @@ FINDABLE_DAYS = 30
 
 STEPS_PER_PAGE = 1000  # the most that Langfuse allows
 TRACES_PER_REQUEST = 1000  # the same, for deleting
-TIMEOUT_SECONDS = 3
-
-
-def _has_keys() -> bool:
-    return bool(get_settings().langfuse_public_key)  # config.py makes sure that there is one key only with the other
-
-
-def _call(method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
-    settings = get_settings()
-    keys = base64.b64encode(f"{settings.langfuse_public_key}:{get_secret('langfuse_secret_key')}".encode()).decode()
-    request = urllib.request.Request(  # noqa: S310 - the address comes from our own settings
-        f"{settings.langfuse_base_url.rstrip('/')}/api/public/{path}",
-        method=method,
-        data=json.dumps(body).encode() if body else None,
-        headers={"Authorization": f"Basic {keys}", "Content-Type": "application/json"},
-    )
-    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # noqa: S310 - see above
-        answer: dict[str, Any] = json.loads(response.read())
-        return answer
 
 
 def _delete(until: datetime, **search: str) -> int:
@@ -51,18 +26,12 @@ def _delete(until: datetime, **search: str) -> int:
     search["fields"] = "core"  # without the texts
     search["limit"] = str(STEPS_PER_PAGE)
 
-    # Langfuse lists the steps, and a trace has several: a dict keeps each trace once, in order
-    traces: dict[str, None] = {}
-    while True:
-        page = _call("GET", f"v2/observations?{urlencode(search)}")
-        traces.update(dict.fromkeys(step["traceId"] for step in page["data"]))
-        if not (cursor := page["meta"].get("cursor")):  # a page can be empty although more follow
-            break
-        search["cursor"] = cursor
+    # A dict keeps each trace once, in order
+    traces = dict.fromkeys(step["traceId"] for step in langfuse_api.find_steps(search))
 
     ids = list(traces)
     for start in range(0, len(ids), TRACES_PER_REQUEST):
-        _call("DELETE", "traces", {"traceIds": ids[start : start + TRACES_PER_REQUEST]})
+        langfuse_api.call("DELETE", "traces", {"traceIds": ids[start : start + TRACES_PER_REQUEST]})
     return len(ids)
 
 
@@ -73,7 +42,7 @@ def delete_older_than(days: int) -> int:
 
 def delete_chat(session_id: str) -> None:
     """Delete the traces of one chat. Never fails: what stays is deleted by the daily job"""
-    if not _has_keys():
+    if not langfuse_api.has_keys():
         return
     try:
         _delete(until=datetime.now(UTC), sessionId=session_id)
@@ -83,7 +52,7 @@ def delete_chat(session_id: str) -> None:
 
 
 def main() -> None:
-    if not _has_keys():
+    if not langfuse_api.has_keys():
         print("Nothing deleted: there are no Langfuse keys.")
         return
     print(f"Deleted {delete_older_than(MAX_AGE_DAYS)} traces older than {MAX_AGE_DAYS} days.")

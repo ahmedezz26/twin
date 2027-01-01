@@ -271,7 +271,7 @@ def test_broken_tracing_never_reaches_the_visitor(client, llm, traces, monkeypat
 
 def test_without_keys_langfuse_is_not_even_loaded():
     # A separate Python, because this file has already loaded it. The live twin starts as fast as before
-    code = "import server, sys; print([m for m in sys.modules if m.startswith(('langfuse', 'opentelemetry'))])"
+    code = "import server, sys; print([m for m in sys.modules if m.split('.')[0] in ('langfuse', 'opentelemetry')])"
     environment = {"PATH": "", "LANGFUSE_PUBLIC_KEY": "", "LANGFUSE_SECRET_KEY": ""}
     command = [sys.executable, "-c", code]
     result = subprocess.run(command, cwd=config.BACKEND_DIR, env=environment, capture_output=True, check=True)  # noqa: S603 - our own code
@@ -385,6 +385,7 @@ def test_phone_numbers_are_recognised(number):
         "11111111-1111-4111-8111-111111111111",
         "gen-1767285123-AbC",
         "9b0123456f12",
+        "rs_07651f54da0123456789b37da6f563c87d18026c62e459afb86",
         "From 01.09.2022 to 01.10.2023",
     ],
 )

@@ -107,6 +107,8 @@ flowchart LR
 │   ├── migrations/            # Alembic migrations that create the database tables
 │   ├── tracing.py             # With the visitor's consent: records every step of an answer in Langfuse (off without its keys)
 │   ├── trace_deletion.py      # Deletes old traces, and those of a deleted chat
+│   ├── langfuse_api.py        # The requests to Langfuse that we make ourselves: find steps, delete traces
+│   ├── monitoring/            # Reading real chats on the laptop: random choice, download, page for notes
 │   ├── ssm_secrets.py         # Reads secrets from .env locally or SSM Parameter Store on Lambda
 │   ├── status_messages.py     # Playful "working on it" lines shown while an answer streams
 │   ├── Dockerfile             # Backend image, the same on a laptop, in CI and on Lambda (uv, multi-stage, non-root)
@@ -133,6 +135,7 @@ flowchart LR
 │   └── .terraform.lock.hcl    # Exact locked provider version and checksums
 ├── scripts/
 │   ├── deploy.sh / .ps1       # Build backend, update the database, terraform apply, build and upload frontend
+│   ├── read_chats.sh          # Opens random chats of visitors who agreed, on the laptop
 │   ├── migrate.sh             # Bring an environment's database to the newest version of its tables (used by deploy.sh)
 │   ├── push_image.sh          # Build the backend image and upload it to ECR (used by deploy.sh)
 │   ├── destroy.sh / .ps1      # Empty buckets and terraform destroy
@@ -451,6 +454,7 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | Change model or reasoning effort | Edit `terraform/terraform.tfvars` in a pull request. The evals run on it automatically; merging it deploys the change. |
 | Monitor spending | OpenRouter dashboard, per API key. |
 | Delete old traces in Langfuse | Automatic: the **Delete old traces** workflow runs once a day and deletes what is older than 25 days. It needs the repository secrets `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`, and does nothing without them. GitHub switches scheduled workflows off after 60 days without activity in the repository: turn it on again in the Actions tab. |
+| Read real chats | `./scripts/read_chats.sh --days 7` on the laptop. It picks random chats of visitors who agreed and opens them on a page for notes. The keys of the live Langfuse project belong into `.env.langfuse` (`LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL=https://cloud.langfuse.com`), not into `.env`. The chats are saved in `../twin-live-chats`, outside the repository; what is gone from Langfuse is removed there at the next start. |
 | View logs | CloudWatch Logs group `/aws/lambda/twin-<env>-backend`. |
 
 ---
