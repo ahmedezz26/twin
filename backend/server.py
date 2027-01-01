@@ -18,6 +18,7 @@ from openai.lib.streaming.chat import ChatCompletionStreamState
 from openai.types.chat import ChatCompletion, ChatCompletionAssistantMessageParam, ChatCompletionMessageParam
 from pydantic import BaseModel, Field
 
+import alerts
 import database
 import status_messages
 import thumbs
@@ -235,6 +236,7 @@ def save_exchange(
             # The visitor already has the answer: losing it from the history is better than an error message
             database.report_problem("Answer not saved", e)
             step.failed(e)
+            alerts.database_down()
         return
     # A file holds the whole conversation, already without the stopped exchange, and is written again each time
     conversation.append({"role": "user", "content": question, "timestamp": datetime.now(UTC).isoformat()})
@@ -321,6 +323,7 @@ def stream_answer(
     trace = tracing.OFF
     answer = ""
     result = "stopped"  # what it stays when the visitor leaves before the end
+    problem: Exception | None = None  # Ahmed hears about it at the end, so the visitor doesn't wait for Telegram
     try:
         yield ServerSentEvent(event="status", data={"texts": status_messages.thinking()})
         # After the first event: right after a cold start, loading langfuse takes about a second
@@ -359,6 +362,8 @@ def stream_answer(
         if user_id is not Unknown.USER:
             with trace.step("save-exchange") as step:
                 save_exchange(session_id, conversation, question, answer, stopped_question, user_id, step)
+        else:
+            alerts.database_down()  # the only reason why we don't know who is asking
         result = "complete"
         ticket = thumbs.ticket(trace.trace_id) if trace.trace_id else None  # only a recorded answer can be rated
         yield ServerSentEvent(event="done", data={"session_id": session_id, "rating_ticket": ticket})
@@ -366,6 +371,8 @@ def stream_answer(
     except HTTPException as e:
         result = "error"
         trace.failed(e)
+        if e.status_code != 404:  # somebody else's conversation: nothing is broken
+            problem = e
         yield ServerSentEvent(event="error", data={"message": e.detail})
     except Exception as e:  # noqa: BLE001 - after the 200, an event is the only way left to report any error
         result = "error"
@@ -373,11 +380,14 @@ def stream_answer(
         # Full details go to the logs (CloudWatch); the visitor only gets a generic message
         print("Error while streaming an answer:")
         traceback.print_exc()
+        problem = e
         yield ServerSentEvent(event="error", data={"message": "Something went wrong, please try again"})
     finally:
         trace.update(output=answer, metadata={"result": result})
         trace.end()
         tracing.send()
+        if problem:
+            alerts.no_answer(problem)
 
 
 @app.get("/")

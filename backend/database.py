@@ -1,4 +1,5 @@
-"""Everything the twin saves in PostgreSQL: chats, sessions, notification counters and what it learns on Telegram.
+"""Everything the twin saves in PostgreSQL: chats, sessions, notification counters, what it learns on Telegram
+and when it sent its last alerts.
 
 All the SQL of the twin is in this file.
 
@@ -238,6 +239,22 @@ def learned_answers() -> list[LearnedAnswer]:
     with _connect() as connection:
         rows = connection.execute("SELECT question, answer FROM learned_answers ORDER BY answered_at, id").fetchall()
     return [{"question": question, "answer": answer} for question, answer in rows]
+
+
+# --- Alerts: when Ahmed was last told about a problem (see alerts.py) --------------------------------
+
+
+def claim_alert(problem: str, pause: timedelta) -> bool:
+    """May whoever asks send an alert about this problem? Of all who ask within `pause`, only the first one may"""
+    with _connect() as connection:
+        claimed = connection.execute(
+            """
+            INSERT INTO alerts (kind) VALUES (%s)
+            ON CONFLICT (kind) DO UPDATE SET sent_at = now() WHERE alerts.sent_at <= now() - %s
+            """,
+            [problem, pause],
+        )
+        return claimed.rowcount == 1
 
 
 # --- Sessions: who stays signed in (see auth.py). Only the hash of a token ever gets here --------------

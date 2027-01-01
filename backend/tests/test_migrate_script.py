@@ -8,6 +8,8 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from alembic import command
+from alembic.config import Config
 
 REPO_DIR = Path(__file__).parent.parent.parent
 
@@ -38,18 +40,23 @@ def migrate(tmp_path, empty_database):
     return run
 
 
-def test_brings_an_older_database_up_to_date(migrate, empty_database):
+def test_brings_an_older_database_up_to_date(migrate, empty_database, monkeypatch):
     assert migrate().returncode == 0  # from empty to the newest version
-    with psycopg.connect(empty_database) as connection:
-        connection.execute("DROP TABLE open_questions, learned_answers")
-        connection.execute("UPDATE alembic_version SET version_num = '0004'")
+    newest = version(empty_database)
+    monkeypatch.setenv("DATABASE_URL", empty_database)
+    command.downgrade(Config(toml_file=REPO_DIR / "backend/pyproject.toml"), "-1")
+    assert version(empty_database) != newest
 
     result = migrate()
 
     assert result.returncode == 0, result.stderr
     assert "/twin/dev/database_url" in migrate.asked.read_text()
-    with psycopg.connect(empty_database) as connection:
-        assert connection.execute("SELECT count(*) FROM learned_answers").fetchone() == (0,)
+    assert version(empty_database) == newest
+
+
+def version(address):
+    with psycopg.connect(address) as connection:
+        return connection.execute("SELECT version_num FROM alembic_version").fetchone()
 
 
 def test_running_it_again_changes_nothing(migrate):
