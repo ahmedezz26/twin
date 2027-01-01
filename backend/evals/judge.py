@@ -36,7 +36,7 @@ class Measured(NamedTuple):
 MEASURED = Measured(version="5a8b9efd3bca", good_accepted=34, good=39, bad_caught=21, bad=22)  # 2026-12-29
 
 # The version of backend/data/ next to which the examples in the judge's text were read (see the test with this name)
-EXAMPLES_READ_WITH_DATA = "81ce77edb0aa"
+EXAMPLES_READ_WITH_DATA = "329451932394"
 
 # The reason comes before the verdict: the judge has to look before it decides
 VERDICT_FORMAT: dict[str, Any] = {
