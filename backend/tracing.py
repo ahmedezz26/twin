@@ -53,7 +53,7 @@ PHONE = re.compile(
         \d{4}-\d\d-\d\d(?:T[\d:.]+)?                      #   2022-09-01, also with a time
       | \d{1,2}[./-]\d{1,2}[./-]\d{4}(?!\d)               #   01.09.2022
       | \b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b  #   the id of a chat
-      | \b(?=\d*[a-f])[0-9a-f]{12,40}\b                  #   the hash of a prompt or a commit
+      | (?<![^\W_])(?=\d*[a-f])[0-9a-f]{12,}(?![^\W_])   #   a hash, also in the id of a model's step: rs_07651f...
       | \bgen-\d+-\w+                                    #   the id of an answer at OpenRouter
     )
     | (?<!\d)(?<!\d[.,])(?:
