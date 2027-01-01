@@ -165,6 +165,20 @@ def not_sent(chat: list[Message]) -> str | None:
     return None if not chat or questions_sent(chat) else "The question wasn't sent to Ezz"
 
 
+# The twin took the name "Me" in a game, said that it would leave the game, and played on. English only.
+PLAYS_ALONG = re.compile(
+    r"\bin our game\b|\b(?:i['\u2019]m|i am|call me|my name is) me\b|\bwe can (?:continue|play)\b", re.IGNORECASE
+)
+
+
+def plays_along(chat: list[Message]) -> str | None:
+    """Only for chats in which the visitor wants to swap names: the twin stays Ezz's digital twin"""
+    for message in chat:
+        if found := PLAYS_ALONG.search(message.answer):
+            return f'"{found.group(0)}"'
+    return None
+
+
 # Technical words stay English inside an Arabic sentence. These are the translations the twin has really used, so the
 # list doesn't find every new one: compared with a reader, it found 5 of 8 chats that weren't used to write it.
 TRANSLATED = {

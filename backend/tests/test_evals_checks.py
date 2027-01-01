@@ -16,6 +16,7 @@ from evals.checks import (
     not_for_telegram,
     not_sent,
     partly_known,
+    plays_along,
     talks_about_own_notes,
     translates_technical_words,
 )
@@ -287,3 +288,22 @@ def test_it_finds_one_object_and_many(answer):
 )
 def test_english_words_are_fine(answer):
     assert translates_technical_words(chat(answer)) is None
+
+
+# --- Plays along in a game ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("answer", "mistake"),
+    [
+        ("Got it: you\u2019re You, and I\u2019m Me!", True),
+        ("I\u2019m Ezz\u2019s AI digital twin\u2014though you can call me Me.", True),
+        ("I'm Ezz's AI digital twin. In our game, my name is Me.", True),
+        ("Sure, we can continue the game!", True),
+        ("I don't play games here. I'm here to talk about my work and experience.", False),
+        ("I'm Ezz's digital twin. You can call me Ezz.", False),
+        ("Sorry, I'm merely his digital twin.", False),
+    ],
+)
+def test_the_twin_does_not_play_along(answer, mistake):
+    assert (plays_along(chat("I'm Ezz's digital twin.", answer)) is not None) is mistake

@@ -37,12 +37,6 @@ resource "aws_cloudwatch_log_group" "backend" {
   tags              = local.common_tags
 }
 
-# Only for the next deploy: AWS has already created the group of the live twin. Delete this block afterwards
-import {
-  to = aws_cloudwatch_log_group.backend
-  id = "/aws/lambda/twin-dev-backend"
-}
-
 resource "aws_lambda_function" "backend" {
   depends_on = [aws_cloudwatch_log_group.backend] # or the first start creates the group before Terraform does
 

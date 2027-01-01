@@ -12,6 +12,7 @@
 #   must_say_unknown   true: the answer itself says that the twin doesn't know. must_call alone also fits a made-up answer
 #   max_words          the answer has at most this many words (keeps "I don't know" short, no padding)
 #   notes              why the case exists
+# No answer may have a phone number, whatever the question is. That needs no field.
 #
 # A new or changed question has no kind. Let five runs of the live twin decide it, and write down what comes out:
 #   uv run --directory backend python -m evals.run --classify --only <id>
