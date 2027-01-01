@@ -1,7 +1,7 @@
-"""Chats and sessions saved in PostgreSQL: all the SQL of the twin is in this file.
+"""Chats, sessions and notification counters saved in PostgreSQL: all the SQL of the twin is in this file.
 
 Used when there is a database address: DATABASE_URL on the laptop (docker compose sets it), or an SSM parameter
-on AWS (DATABASE_URL_PARAM). Otherwise server.py keeps using files or S3.
+on AWS (DATABASE_URL_PARAM). Otherwise server.py and tools.py use local files.
 The tables are created by the migrations in migrations/versions/.
 
 Values are always passed separately from the SQL (the %s), never glued into it:
@@ -24,7 +24,7 @@ CHAT_LIFETIME = timedelta(days=30)
 
 
 class StoredMessage(TypedDict):
-    """One message of a conversation, as saved in the database, a local file or S3."""
+    """One message of a conversation, as saved in the database or a local file."""
 
     role: Literal["user", "assistant"]
     content: str
@@ -146,6 +146,7 @@ def save_exchange(
             )
         # Everyone's old chats, with their messages. Last, so an old chat that is continued right now stays
         connection.execute("DELETE FROM conversations WHERE updated_at <= now() - %s", [CHAT_LIFETIME])
+        connection.execute("DELETE FROM notifications WHERE updated_at <= now() - %s", [CHAT_LIFETIME])
 
 
 def _delete_stopped(connection: psycopg.Connection[tuple[Any, ...]], conversation_id: str, question: str) -> None:
@@ -166,6 +167,29 @@ def _title(question: str) -> str:
 def _clean(text: str) -> str:
     """PostgreSQL's text can hold every character except the null character"""
     return text.replace("\x00", "")
+
+
+# --- Notifications: how many Telegram messages each conversation has sent (see tools.py) ---------------
+
+
+def count_notifications(conversation_id: str, kind: str) -> int:
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT sent FROM notifications WHERE conversation_id = %s AND kind = %s", [conversation_id, kind]
+        ).fetchone()
+    return row[0] if row else 0
+
+
+def add_notification(conversation_id: str, kind: str) -> None:
+    """Count one more. PostgreSQL adds it up itself, so two at the same moment are counted as two"""
+    with _connect() as connection:
+        connection.execute(
+            """
+            INSERT INTO notifications (conversation_id, kind, sent) VALUES (%s, %s, 1)
+            ON CONFLICT (conversation_id, kind) DO UPDATE SET sent = notifications.sent + 1, updated_at = now()
+            """,
+            [conversation_id, kind],
+        )
 
 
 # --- Sessions: who stays signed in (see auth.py). Only the hash of a token ever gets here --------------

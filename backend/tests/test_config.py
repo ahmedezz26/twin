@@ -22,33 +22,13 @@ def test_defaults_match_production():
 
     assert settings.openrouter_model == "openai/gpt-6.1-terra-20261026"
     assert settings.openrouter_reasoning_effort == "low"  # terraform.tfvars uses low too
-    assert settings.use_s3 is False
 
 
-@pytest.mark.parametrize("value", ["true", "True", "1", "yes"])
-def test_use_s3_accepts_real_booleans(value, monkeypatch):
-    monkeypatch.setenv("USE_S3", value)
-    monkeypatch.setenv("S3_BUCKET", "bucket")
-    monkeypatch.setenv("DATABASE_URL_PARAM", "/twin/dev/database_url")
+def test_aws_without_a_database_is_rejected(monkeypatch):
+    monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "twin-dev-backend")  # AWS sets this on every Lambda
 
-    assert make().use_s3 is True
-
-
-def test_use_s3_rejects_nonsense(monkeypatch):
-    monkeypatch.setenv("USE_S3", "maybe")
-
-    with pytest.raises(ValidationError, match="use_s3"):
-        make()
-
-
-def test_s3_without_a_bucket_is_rejected():
-    with pytest.raises(ValidationError, match="S3_BUCKET"):
-        make(use_s3=True, database_url_param="/twin/dev/database_url")
-
-
-def test_aws_without_a_database_is_rejected():
     with pytest.raises(ValidationError, match="DATABASE_URL"):
-        make(use_s3=True, s3_bucket="bucket")
+        make()
 
 
 def test_unknown_reasoning_effort_is_rejected():
@@ -80,8 +60,7 @@ def test_lambda_environment_set_by_terraform_is_valid(monkeypatch):
     # The exact variable names terraform/main.tf gives the Lambda: a renamed field would break here, not on AWS
     lambda_env = {
         "CORS_ORIGINS": "https://d123.cloudfront.net",
-        "S3_BUCKET": "twin-dev-memory",
-        "USE_S3": "true",
+        "AWS_LAMBDA_FUNCTION_NAME": "twin-dev-backend",  # from AWS itself
         "OPENROUTER_MODEL": "openai/gpt-6.1-terra-20261026",
         "OPENROUTER_REASONING_EFFORT": "medium",
         "OPENROUTER_API_KEY_PARAM": "/twin/openrouter_api_key",
@@ -104,8 +83,6 @@ def test_lambda_environment_set_by_terraform_is_valid(monkeypatch):
 
     settings = make()
 
-    assert settings.use_s3 is True
-    assert settings.s3_bucket == "twin-dev-memory"
     assert settings.cors_origins == ["https://d123.cloudfront.net"]
     assert settings.openrouter_api_key is None  # only the parameter name is on Lambda, never the value
     assert settings.openrouter_api_key_param == "/twin/openrouter_api_key"

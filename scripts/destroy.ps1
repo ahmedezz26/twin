@@ -49,11 +49,10 @@ if ($workspaces -notcontains $Environment) {
 # Select the workspace
 terraform workspace select $Environment
 
-Write-Host "Emptying S3 buckets..." -ForegroundColor Yellow
+Write-Host "Emptying the frontend bucket..." -ForegroundColor Yellow
 
-# Define bucket names with account ID (matching Day 4 naming)
+# Define the bucket name with account ID (matching Day 4 naming)
 $FrontendBucket = "$ProjectName-$Environment-frontend-$awsAccountId"
-$MemoryBucket = "$ProjectName-$Environment-memory-$awsAccountId"
 
 # Empty frontend bucket if it exists
 # (native commands don't throw in PowerShell, so check $LASTEXITCODE instead of try/catch)
@@ -63,15 +62,6 @@ if ($LASTEXITCODE -eq 0) {
     aws s3 rm "s3://$FrontendBucket" --recursive
 } else {
     Write-Host "  Frontend bucket not found or already empty" -ForegroundColor Gray
-}
-
-# Empty memory bucket if it exists
-aws s3 ls "s3://$MemoryBucket" 2>$null | Out-Null
-if ($LASTEXITCODE -eq 0) {
-    Write-Host "  Emptying $MemoryBucket..." -ForegroundColor Gray
-    aws s3 rm "s3://$MemoryBucket" --recursive
-} else {
-    Write-Host "  Memory bucket not found or already empty" -ForegroundColor Gray
 }
 
 Write-Host "Running terraform destroy..." -ForegroundColor Yellow

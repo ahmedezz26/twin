@@ -5,7 +5,7 @@ Where values come from, highest priority first:
   2. environment variables               (Terraform sets these on Lambda)
   3. the repo's .env file                (local development)
   4. the defaults below
-Variable names are the field names in upper case, e.g. use_s3 <- USE_S3.
+Variable names are the field names in upper case, e.g. memory_dir <- MEMORY_DIR.
 """
 
 from pathlib import Path
@@ -50,10 +50,11 @@ class Settings(BaseSettings):
     auth_audience: str = ""
     auth_jwks_url: str = ""
 
-    # The notification counters: local files, or S3 on Lambda. Without a database, memory_dir also holds the conversations
-    use_s3: bool = False
-    s3_bucket: str = ""
+    # Without a database: the conversations and the notification counters, as local files
     memory_dir: Path = REPO_DIR / "memory"
+
+    # AWS sets this on every Lambda. Empty anywhere else
+    aws_lambda_function_name: str = ""
 
     # Learned Q&A: local files, or the knowledge bucket on Lambda
     knowledge_bucket: str = ""
@@ -86,16 +87,10 @@ class Settings(BaseSettings):
         return bool(self.database_url or self.database_url_param)
 
     @model_validator(mode="after")
-    def _s3_needs_a_bucket(self) -> "Settings":
-        if self.use_s3 and not self.s3_bucket:
-            raise ValueError("USE_S3=true requires S3_BUCKET to be set")
-        return self
-
-    @model_validator(mode="after")
     def _aws_needs_a_database(self) -> "Settings":
         # Lambda's own disk is read-only and lost with the container: fail at startup, not after the first answer
-        if self.use_s3 and not self.uses_database:
-            raise ValueError("USE_S3=true requires DATABASE_URL (or DATABASE_URL_PARAM): S3 doesn't hold conversations")
+        if self.aws_lambda_function_name and not self.uses_database:
+            raise ValueError("On AWS Lambda, DATABASE_URL (or DATABASE_URL_PARAM) must be set")
         return self
 
     @model_validator(mode="after")

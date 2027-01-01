@@ -1,17 +1,16 @@
 """Tools the twin can call: notify Ahmed on Telegram about new contacts and unanswered questions."""
 
 import json
-import os
 import re
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, Literal
+from pathlib import Path
+from typing import Any, Literal, cast
 
-import boto3
 import dns.exception
 import dns.resolver
-from botocore.exceptions import ClientError
+import psycopg
 from openai.types.chat import (
     ChatCompletionFunctionToolParam,
     ChatCompletionMessageToolCallUnion,
@@ -19,13 +18,11 @@ from openai.types.chat import (
 )
 from openai.types.shared_params import FunctionDefinition
 
+import database
 from config import get_settings
 from knowledge import is_pending, save_pending
 from ssm_secrets import get_secret
 from tracing import OFF, Step
-
-if TYPE_CHECKING:  # type stubs are a dev dependency: never imported at runtime (not on Lambda)
-    from types_boto3_s3 import S3Client
 
 # What every tool returns to the model, e.g. {"status": "success"}
 ToolResult = dict[str, str]
@@ -41,15 +38,6 @@ MAX_FIELD_LENGTH = 500
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 # Seconds allowed for the DNS lookup of an email domain
 DNS_LOOKUP_SECONDS = 3
-
-_s3_client: "S3Client | None" = None
-
-
-def _s3() -> "S3Client":
-    global _s3_client
-    if _s3_client is None:
-        _s3_client = boto3.client("s3")
-    return _s3_client
 
 
 def _truncate(text: str | None) -> str:
@@ -103,57 +91,41 @@ def send_telegram(text: str, reply_to_message_id: int | None = None) -> int | No
     return message_id
 
 
-# Per-session notification counters, one for each kind, stored next to the conversation memory
-def _limit_key(session_id: str, kind: NotificationKind) -> str:
-    return f"limits/{kind}/{session_id}.json"
+# How many notifications of each kind a conversation has sent. In PostgreSQL, like the conversations.
+# Without a database (local development and the evals) each counter is a file in memory/
+def _limit_file(session_id: str, kind: NotificationKind) -> Path:
+    return get_settings().memory_dir / "limits" / kind / f"{session_id}.json"
 
 
 def _get_notification_count(session_id: str, kind: NotificationKind) -> int:
-    settings = get_settings()
-    if settings.use_s3:
+    if get_settings().uses_database:
+        return database.count_notifications(session_id, kind)
+    file = _limit_file(session_id, kind)
+    return cast(int, json.loads(file.read_text())["count"]) if file.exists() else 0
+
+
+def _add_notification(session_id: str, kind: NotificationKind) -> None:
+    if get_settings().uses_database:
         try:
-            response = _s3().get_object(Bucket=settings.s3_bucket, Key=_limit_key(session_id, kind))
-            count: int = json.loads(response["Body"].read())["count"]
-            return count
-        except ClientError as e:
-            if e.response["Error"]["Code"] == "NoSuchKey":
-                return 0
-            raise
-
-    path = os.path.join(settings.memory_dir, _limit_key(session_id, kind))
-    if not os.path.exists(path):
-        return 0
-    with open(path, "r") as f:
-        stored_count: int = json.load(f)["count"]
-        return stored_count
-
-
-def _save_notification_count(session_id: str, kind: NotificationKind, count: int) -> None:
-    body = json.dumps({"count": count})
-    settings = get_settings()
-    if settings.use_s3:
-        _s3().put_object(
-            Bucket=settings.s3_bucket,
-            Key=_limit_key(session_id, kind),
-            Body=body,
-            ContentType="application/json",
-        )
-    else:
-        path = os.path.join(settings.memory_dir, _limit_key(session_id, kind))
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as f:
-            f.write(body)
+            database.add_notification(session_id, kind)
+        except psycopg.OperationalError as e:
+            # The message is already on Ahmed's phone: telling the model that it failed would be wrong
+            database.report_problem("Notification not counted", e)
+        return
+    file = _limit_file(session_id, kind)
+    count = _get_notification_count(session_id, kind) + 1
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps({"count": count}))
 
 
 def _notify(session_id: str, kind: NotificationKind, text: str) -> int | None:
     """Send a notification unless this conversation already used its quota for this kind"""
-    count = _get_notification_count(session_id, kind)
-    if count >= MAX_NOTIFICATIONS_PER_SESSION:
+    if _get_notification_count(session_id, kind) >= MAX_NOTIFICATIONS_PER_SESSION:
         print(f"Notification limit for {kind} reached for session {session_id}")
         return None
     message_id = send_telegram(text)
     if message_id is not None:
-        _save_notification_count(session_id, kind, count + 1)
+        _add_notification(session_id, kind)
     return message_id
 
 
@@ -327,6 +299,10 @@ def handle_tool_calls(
                 )
             except (TypeError, ValueError) as e:
                 result = {"status": "error", "message": f"Invalid arguments: {type(e).__name__}"}
+            except psycopg.OperationalError as e:
+                # Nobody knows how many were sent, so nothing was sent. The twin can still answer
+                database.report_problem(f"{tool_name} not done", e)
+                result = {"status": "error", "message": "This isn't possible right now."}
             step.update(output=result, level="DEFAULT" if result["status"] == "success" else "WARNING")
         results.append({"role": "tool", "content": json.dumps(result), "tool_call_id": tool_call.id})
     return results

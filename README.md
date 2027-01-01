@@ -54,8 +54,7 @@ flowchart LR
     TG[Telegram] -->|POST /telegram-webhook<br/>secret header| APIGW
     APIGW --> L[Lambda<br/>FastAPI in a Docker image]
     L -->|chat completions + tools| OR[OpenRouter<br/>GPT-6.1 Terra]
-    L -->|conversation history| PG[(PostgreSQL on Neon<br/>Frankfurt)]
-    L -->|notification counters| S3M[S3 memory bucket<br/>per environment]
+    L -->|conversations, notification counters| PG[(PostgreSQL on Neon<br/>Frankfurt)]
     L -->|learned Q&A| S3K[S3 knowledge bucket<br/>persistent, shared]
     L -->|secrets at cold start| SSM[SSM Parameter Store<br/>SecureString]
     L -->|notifications| TG
@@ -67,8 +66,7 @@ flowchart LR
 | API Gateway (REST API) | Public API with throttling (`/chat/stream`, `/feedback`, `/session`, `/conversations`, `/health`, `/telegram-webhook`); passes answers on piece by piece | Per environment, managed by Terraform |
 | Lambda (Docker image) | FastAPI backend: prompt building, LLM calls, tools, webhook. [Lambda Web Adapter](https://github.com/aws/aws-lambda-web-adapter) turns Lambda events into web requests | Per environment, managed by Terraform |
 | ECR repository | The backend's Docker images | Created once by hand; **survives destroy** |
-| PostgreSQL (Neon) | Conversation history; a chat is deleted 30 days after its last message, the next time any chat is saved | Project created once by hand, tables by the migrations |
-| S3 memory bucket | Per-session notification counters | Per environment, emptied on destroy |
+| PostgreSQL (Neon) | Conversation history and how many Telegram messages each chat has sent; a chat is deleted 30 days after its last message, the next time any chat is saved | Project created once by hand, tables by the migrations |
 | S3 knowledge bucket | Questions answered by Ezz via Telegram | Created once by hand; **survives destroy** |
 | SSM Parameter Store | OpenRouter API key, Telegram bot token, webhook secret, chat ID | Created once by hand; **survives destroy** |
 | S3 state bucket | Terraform remote state with S3-native locking | Created once by hand |
@@ -130,7 +128,7 @@ flowchart LR
 ├── terraform/
 │   ├── main.tf                # Buckets, CloudFront, IAM role and domain
 │   ├── streaming.tf           # The streaming Lambda (Docker image) and REST API
-│   ├── veriables.tf           # Input variables
+│   ├── variables.tf           # Input variables
 │   ├── terraform.tfvars       # Default values (model, reasoning effort, limits)
 │   ├── outputs.tf             # URLs and resource names
 │   ├── backend.tf             # S3 remote state (configured by the scripts)
@@ -317,7 +315,7 @@ TELEGRAM_CHAT_ID=...
 TELEGRAM_WEBHOOK_SECRET=any-random-value-for-local-testing
 ```
 
-Locally, conversations are stored in a PostgreSQL container (AWS uses PostgreSQL on Neon), notification counters in `memory/` and learned Q&A in `knowledge/`. Both folders are git-ignored. After signing in with Google (top right), a sidebar shows that user's past chats; chatting works without signing in, just without the sidebar. The Google client ID is public and works only on the addresses registered for it; to use your own, create a web client in Google Cloud and change it in `compose.yaml` and `frontend/components/google-button.tsx`.
+Locally, conversations and notification counters are stored in a PostgreSQL container (AWS uses PostgreSQL on Neon), and learned Q&A in `knowledge/`, which is git-ignored. After signing in with Google (top right), a sidebar shows that user's past chats; chatting works without signing in, just without the sidebar. The Google client ID is public and works only on the addresses registered for it; to use your own, create a web client in Google Cloud and change it in `compose.yaml` and `frontend/components/google-button.tsx`.
 
 **Quick start (Docker)**
 
@@ -443,7 +441,6 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | `KNOWLEDGE_BUCKET` | Name of the persistent knowledge bucket |
 | `DATABASE_URL_PARAM` | Name of the SSM parameter with the PostgreSQL address |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY_PARAM`, `LANGFUSE_BASE_URL`, `LANGFUSE_ENVIRONMENT`, `LANGFUSE_RELEASE` | Traces in Langfuse, set only with a public key. Of the secret key only the SSM parameter **name** |
-| `S3_BUCKET`, `USE_S3` | Notification counters. With `USE_S3=true` a database is required |
 | `CORS_ORIGINS` | Allowed frontend origin(s) |
 
 ---

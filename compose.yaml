@@ -17,7 +17,7 @@ services:
     env_file:
       - path: .env
         required: false
-    # Conversations go to the database below ("database" is its name inside Docker)
+    # Conversations and notification counters go to the database below ("database" is its name inside Docker)
     environment:
       DATABASE_URL: postgresql://twin:local-only@database:5432/twin
       # Langfuse on this Mac, seen from inside the container. Traces are only recorded when .env has the two keys
@@ -29,9 +29,8 @@ services:
     depends_on:
       database:
         condition: service_healthy
-    # Notification counters (memory/) and learned answers are kept on the Mac, so they survive the container
+    # Learned answers are kept on the Mac, so they survive the container
     volumes:
-      - ./memory:/app/memory
       - ./knowledge:/app/knowledge
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]

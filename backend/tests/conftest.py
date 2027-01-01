@@ -30,8 +30,6 @@ SAFE_DEFAULTS: dict[str, Any] = {
     "auth_issuer": "",
     "auth_audience": "",
     "auth_jwks_url": "",
-    "use_s3": False,
-    "s3_bucket": "",
     "knowledge_bucket": "",
     "langfuse_public_key": "",
     "langfuse_secret_key": None,
@@ -89,7 +87,6 @@ def settings(monkeypatch, tmp_path):
     monkeypatch.setattr(knowledge, "_qa_cache", None)
     monkeypatch.setattr(knowledge, "_qa_cache_time", 0.0)
     monkeypatch.setattr(knowledge, "_s3_client", None)
-    monkeypatch.setattr(tools, "_s3_client", None)
     monkeypatch.setattr(server, "_llm_client", None)
     monkeypatch.setattr(tracing, "_client", None)
 
@@ -185,7 +182,7 @@ def chats(migrated_database, settings):
     """The twin switched to PostgreSQL, with empty tables. Use it to look into the database directly."""
     settings.database_url = TEST_URL
     with psycopg.connect(TEST_URL, autocommit=True) as connection:
-        connection.execute("TRUNCATE conversations, sessions CASCADE")
+        connection.execute("TRUNCATE conversations, sessions, notifications CASCADE")
         yield connection
 
 
