@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 import database
 import status_messages
+import thumbs
 import trace_deletion
 import tracing
 from auth import CurrentUser, SignedInUser, Unknown, end_session, start_session
@@ -71,6 +72,11 @@ class StreamRequest(ChatRequest):
 class ChatResponse(BaseModel):
     response: str
     session_id: str
+
+
+class Thumb(BaseModel):
+    ticket: str = Field(max_length=1000)  # came with the answer
+    up: bool
 
 
 class SignInRequest(BaseModel):
@@ -354,7 +360,8 @@ def stream_answer(
             with trace.step("save-exchange") as step:
                 save_exchange(session_id, conversation, question, answer, stopped_question, user_id, step)
         result = "complete"
-        yield ServerSentEvent(event="done", data={"session_id": session_id})
+        ticket = thumbs.ticket(trace.trace_id) if trace.trace_id else None  # only a recorded answer can be rated
+        yield ServerSentEvent(event="done", data={"session_id": session_id, "rating_ticket": ticket})
 
     except HTTPException as e:
         result = "error"
@@ -421,6 +428,18 @@ def chat_stream(request: StreamRequest, user_id: CurrentUser) -> Iterator[Server
     """Same as /chat, but the answer arrives piece by piece as Server-Sent Events"""
     session_id = str(request.session_id or uuid.uuid4())
     yield from stream_answer(request.message, session_id, request.stopped_question, user_id, request.allow_reading)
+
+
+@app.post("/feedback", status_code=204)
+def rate_answer(thumb: Thumb) -> None:
+    """A thumb up or down. Open to everyone, like the chat: the ticket says which answer it is for"""
+    try:
+        thumbs.save(thumb.ticket, thumb.up)
+    except thumbs.BadTicketError as e:
+        raise HTTPException(status_code=400, detail="This answer can't be rated anymore") from e
+    except OSError as e:  # everything that urllib reports
+        print(f"Thumb not saved: {type(e).__name__}")
+        raise HTTPException(status_code=502, detail="Could not save it, please try again") from e
 
 
 @app.post("/telegram-webhook")

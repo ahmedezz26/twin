@@ -10,6 +10,7 @@ import { RadarField } from '@/components/radar';
 import ReadingConsent from '@/components/reading-consent';
 import Sidebar, { ICON_BUTTON } from '@/components/sidebar';
 import StatusLine from '@/components/status-line';
+import Thumbs from '@/components/thumbs';
 import { pace, streamChat, wakeBackend } from '@/lib/chat-stream';
 import {
     claimConversation,
@@ -41,6 +42,7 @@ interface Message {
     content: string;
     timestamp: Date;
     stoppedQuestion?: string; // the visitor pressed Stop: the question this incomplete answer belongs to
+    ratingTicket?: string; // this answer can get a thumb up or down
 }
 
 /** Only the time for today's messages, with the date for older ones */
@@ -276,6 +278,8 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
                     showAnswer();
                 } else if (event.type === 'done') {
                     finished = true;
+                    const ratingTicket = event.rating_ticket ?? undefined;
+                    setMessages(prev => prev.map(m => (m.id === answerId ? { ...m, ratingTicket } : m)));
                 } else if (event.type === 'error') {
                     throw new Error(event.message);
                 }
@@ -425,6 +429,7 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
                                                 {message.content ? 'Stopped' : 'Stopped before I could answer.'}
                                             </p>
                                         )}
+                                        {message.ratingTicket && <Thumbs ticket={message.ratingTicket} />}
                                         {message.stoppedQuestion && !isLoading && message.id === messages.at(-1)?.id && (
                                             <button
                                                 onClick={() => regenerate(message)}

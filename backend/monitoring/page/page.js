@@ -48,6 +48,8 @@ function wrap(root,start,end,className,id){
 }
 
 const pretty=t=>{try{return JSON.stringify(JSON.parse(t),null,2)}catch{return t}};
+const disliked=r=>r.messages.some(m=>m.thumb===false);
+const isRandom=r=>r.random!==false; // the others were read because of their thumbs down
 const when=r=>new Date(r.started).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 
 /* ---------- the list ---------- */
@@ -61,7 +63,7 @@ function renderList(){
   for(const b of document.querySelectorAll('[data-scope]')){b.setAttribute('aria-pressed',b.dataset.scope===scope);b.textContent=b.dataset.scope==='round'?`Round ${samples.round} (${samples.ids.length})`:`All (${records.length})`}
   $('#rows').replaceChildren(...rows.map(r=>{
     const b=el('button',{className:'item'},el('span',{className:'dot '+(verdict(r.id)||'')}),
-      el('span',{},el('span',{className:'plain',dir:'auto'},r.messages[0].question),el('span',{className:'soft'},`${r.id}, ${when(r)}`),open[r.id]?el('span',{className:'soft tocheck'},`${open[r.id]} to check`):''));
+      el('span',{},el('span',{className:'plain',dir:'auto'},r.messages[0].question),el('span',{className:'soft'},`${r.id}, ${when(r)}${disliked(r)?' 👎':''}`),open[r.id]?el('span',{className:'soft tocheck'},`${open[r.id]} to check`):''));
     b.setAttribute('aria-current',r.id===current);b.onclick=()=>go(r.id);return b}));
   $('#rows [aria-current=true]')?.scrollIntoView({block:'nearest'});
   const done=rows.filter(r=>reviewed(r.id)).length,where=rows.findIndex(r=>r.id===current);
@@ -89,6 +91,7 @@ function exchange(m,i){
   }
   const a=el('div',{className:'markable',innerHTML:markdown(m.answer)});a.dataset.part=`m${i}.answer`;
   box.append(el('div',{className:'block twin'},el('b',{},'Twin'),a));
+  if(m.thumb!=null)box.append(el('p',{className:'thumb'},`The visitor pressed ${m.thumb?'👍':'👎'}`));
   if(m.result!=='complete'||m.error)box.append(el('p',{className:'error'},`This answer is not complete: ${m.error||m.result}`));
   box.append(el('details',{className:'path'},el('summary',{},`${m.seconds} seconds, ${m.answer.split(/\s+/).filter(Boolean).length} words, ${calls.length} model ${calls.length===1?'call':'calls'}`),
     el('ol',{},...m.steps.map(s=>el('li',{},`${s.name}${s.seconds!=null?`, ${s.seconds} s`:''}`+(s.kind==='model'?`, ${s.thinking_tokens} thinking tokens, `+(s.asked_for.length?`asked for ${s.asked_for.join(', ')}`:'wrote the answer'):'')+(s.error?`, error: ${s.error}`:'')))),
@@ -109,7 +112,7 @@ function renderChat(keepScroll){
   if(!r){art.replaceChildren(el('p',{},'No chats yet.'));$('#margin').replaceChildren();return}
   art.replaceChildren(
     el('h1',{},`Chat ${r.id}, ${when(r)}`),
-    el('p',{className:'about'},`${r.messages.length} ${r.messages.length===1?'question':'questions'}, ${r.signed_in===true?'signed in':'not signed in'}, version ${r.release||'unknown'} of the twin. Email addresses and phone numbers were removed.`),
+    el('p',{className:'about'},`${r.messages.length} ${r.messages.length===1?'question':'questions'}, ${r.signed_in===true?'signed in':'not signed in'}, version ${r.release||'unknown'} of the twin. Email addresses and phone numbers were removed.${isRandom(r)?'':' Chosen because of the 👎, not at random.'}`),
     ...flags(r).map(f=>el('span',{className:'flag'},f)),
     ...r.messages.map(exchange),
     el('details',{className:'prompt'},el('summary',{},'Everything the twin knew (its full prompt in this chat)'),el('pre',{dir:'auto'},r.prompt)));
@@ -217,9 +220,11 @@ function renderProgress(){
   const modes=patterns.map(p=>({...p,list:all.filter(n=>(p.note_ids||[]).includes(n.id))})).filter(p=>p.list.length).map(p=>({...p,size:p.list.length})).sort((a,b)=>b.size-a.size);
   const loose=all.filter(n=>!used.has(n.id)),open=openSuggestions();
   for(const id of ticked)if(!open.some(s=>s.id===id))ticked.delete(id);
-  const count=v=>records.filter(r=>verdict(r.id)===v).length;
+  const summary=rows=>{const count=v=>rows.filter(r=>verdict(r.id)===v).length;return `${count('good')} good, ${count('bad')} with a problem, ${count('unsure')} not sure, ${count('question')} not counted, ${rows.filter(r=>!reviewed(r.id)).length} still to review.`};
+  const random=records.filter(isRandom),extra=records.filter(r=>!isRandom(r));
   const tree=el('div',{id:'tree'});
-  body.replaceChildren(el('h2',{},'Problems found so far'),el('p',{className:'about'},`${count('good')} good, ${count('bad')} with a problem, ${count('unsure')} not sure, ${count('question')} not counted, ${records.length-records.filter(r=>reviewed(r.id)).length} still to review.`));
+  body.replaceChildren(el('h2',{},'Problems found so far'),el('p',{className:'about'},(extra.length?'Random chats: ':'')+summary(random)));
+  if(extra.length)body.append(el('p',{className:'about'},'Chosen because of a 👎: '+summary(extra)+' Only the random chats show how often the twin makes a mistake.'));
   if(modes.length){body.append(tree);
     for(const[m,x,y,w,h]of tiles(modes,0,0,100,100)){
       const d=el('div',{className:'mode'},el('h3',{},`${m.name} (${m.size})`),el('p',{className:'soft'},[({fix:'Just fix it.',eval:'Needs an eval.'}[m.kind]),m.description].filter(Boolean).join(' ')),...m.list.map(noteLink));

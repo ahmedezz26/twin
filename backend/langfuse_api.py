@@ -1,4 +1,4 @@
-"""The few requests to Langfuse that we make ourselves: finding steps and deleting traces.
+"""The few requests to Langfuse that we make ourselves: finding and deleting traces, and everything about scores.
 
 Sending the traces is the work of Langfuse's own library, see tracing.py.
 """
@@ -20,7 +20,7 @@ def has_keys() -> bool:
     return bool(get_settings().langfuse_public_key)  # config.py makes sure that there is one key only with the other
 
 
-def call(method: str, path: str, body: Json | None = None, timeout: float = 3) -> Json:
+def call(method: str, path: str, body: Json | list[Json] | None = None, timeout: float = 3) -> Json:
     settings = get_settings()
     keys = base64.b64encode(f"{settings.langfuse_public_key}:{get_secret('langfuse_secret_key')}".encode()).decode()
     request = urllib.request.Request(  # noqa: S310 - the address comes from our own settings
@@ -36,9 +36,17 @@ def call(method: str, path: str, body: Json | None = None, timeout: float = 3) -
 
 def find_steps(search: dict[str, str], timeout: float = 3) -> Iterator[Json]:
     """Every step that fits the search, newest first. A trace has several steps"""
+    return _find("v2/observations", search, timeout)
+
+
+def find_scores(search: dict[str, str], timeout: float = 3) -> Iterator[Json]:
+    return _find("v3/scores", search, timeout)
+
+
+def _find(path: str, search: dict[str, str], timeout: float) -> Iterator[Json]:
     search = dict(search)
     while True:
-        page = call("GET", f"v2/observations?{urlencode(search)}", timeout=timeout)
+        page = call("GET", f"{path}?{urlencode(search)}", timeout=timeout)
         yield from page["data"]
         if not (cursor := page["meta"].get("cursor")):  # a page can be empty although more follow
             return

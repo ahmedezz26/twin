@@ -37,6 +37,7 @@ The whole stack runs on AWS, is defined in Terraform, and is deployed through Gi
 - **Sign in with Google (optional).** Signed-in visitors get a sidebar with their past chats, which they can reopen, continue and delete. Everyone else can chat without an account.
 - **Limited retention.** A chat is deleted about 30 days after its last message, and the page says so.
 - **Reading only with consent.** A chat is traced in Langfuse, to find the twin's mistakes, only when its visitor ticked the box on the first screen. Email addresses and phone numbers are removed before sending, and traces are deleted after 25 days.
+- **Thumbs.** In such a chat, each answer can get a thumb up or down. It is saved as a Langfuse score on the trace of that answer. Chats with a thumbs down are read first; how often the twin is wrong is still counted only from chats chosen at random.
 - **Infrastructure as code.** Every environment (`dev`, `test`, `prod`) is fully reproducible with Terraform and isolated by workspace.
 - **Behaviour evals.** Ezz read 100 test chats by hand and named what goes wrong. Every pull request that can change the answers asks the real model again, five times each: 54 regression tests show that what works keeps working, and one failed run blocks the pull request. 6 capability tests show whether the mistakes that still happen get rarer. The answers are checked with code and an LLM judge.
 - **CI/CD.** Every pull request runs linting, strict type checks, tests, a frontend build, Terraform validation and a Docker build that starts the backend and checks its health. `main` accepts only pull requests with all checks green, and each merge deploys automatically: it updates the database's tables, puts the new version live and checks that it answers. Environments can be deployed or destroyed from the GitHub Actions UI.
@@ -63,7 +64,7 @@ flowchart LR
 | Component | Purpose | Lifecycle |
 |---|---|---|
 | CloudFront + S3 (frontend) | Serves the static Next.js site | Per environment, managed by Terraform |
-| API Gateway (REST API) | Public API with throttling (`/chat/stream`, `/session`, `/conversations`, `/health`, `/telegram-webhook`); passes answers on piece by piece | Per environment, managed by Terraform |
+| API Gateway (REST API) | Public API with throttling (`/chat/stream`, `/feedback`, `/session`, `/conversations`, `/health`, `/telegram-webhook`); passes answers on piece by piece | Per environment, managed by Terraform |
 | Lambda (Docker image) | FastAPI backend: prompt building, LLM calls, tools, webhook. [Lambda Web Adapter](https://github.com/aws/aws-lambda-web-adapter) turns Lambda events into web requests | Per environment, managed by Terraform |
 | ECR repository | The backend's Docker images | Created once by hand; **survives destroy** |
 | PostgreSQL (Neon) | Conversation history; a chat is deleted 30 days after its last message, the next time any chat is saved | Project created once by hand, tables by the migrations |
@@ -96,7 +97,7 @@ flowchart LR
 ```
 .
 ├── backend/
-│   ├── server.py              # FastAPI app: /chat, /chat/stream (SSE), /health, /telegram-webhook, tool loop
+│   ├── server.py              # FastAPI app: /chat, /chat/stream (SSE), /feedback, /health, /telegram-webhook, tool loop
 │   ├── config.py              # All settings in one validated Pydantic Settings class
 │   ├── context.py             # System prompt (grounding rules, style, learned Q&A, tool rules)
 │   ├── resources.py           # Loads the profile, answers and style notes from data/
@@ -107,7 +108,8 @@ flowchart LR
 │   ├── migrations/            # Alembic migrations that create the database tables
 │   ├── tracing.py             # With the visitor's consent: records every step of an answer in Langfuse (off without its keys)
 │   ├── trace_deletion.py      # Deletes old traces, and those of a deleted chat
-│   ├── langfuse_api.py        # The requests to Langfuse that we make ourselves: find steps, delete traces
+│   ├── thumbs.py              # A visitor's thumb up or down on an answer, saved in Langfuse
+│   ├── langfuse_api.py        # The requests to Langfuse that we make ourselves: find and delete traces, scores
 │   ├── monitoring/            # Reading real chats on the laptop: random choice, download, page for notes
 │   ├── ssm_secrets.py         # Reads secrets from .env locally or SSM Parameter Store on Lambda
 │   ├── status_messages.py     # Playful "working on it" lines shown while an answer streams
@@ -122,6 +124,7 @@ flowchart LR
 │   ├── app/                   # Next.js app router (layout, page, styles)
 │   ├── components/            # Chat UI (twin.tsx), sidebar, account (sign in, sign out), portrait and radar
 │   ├── lib/chat-stream.ts     # Reads the streamed answer and paces the words
+│   ├── lib/thumbs.ts          # Sends a thumb up or down
 │   ├── lib/sign-in.ts         # Who is signed in; sends the token with every request
 │   └── public/                # Static assets (avatar)
 ├── terraform/
@@ -158,7 +161,7 @@ flowchart LR
 
 ### Chat request
 
-1. The frontend sends `POST /chat/stream` with the message and an optional `session_id`. The answer comes back as server-sent events: `status` (a playful line while the model thinks), `token` (a piece of the answer), then `done` or `error`.
+1. The frontend sends `POST /chat/stream` with the message and an optional `session_id`. The answer comes back as server-sent events: `status` (a playful line while the model thinks), `token` (a piece of the answer), then `done` or `error`. In a chat that may be read, `done` brings a signed ticket; `POST /feedback` takes it back with a thumb up or down.
 2. The Lambda loads the session history from PostgreSQL.
 3. The system prompt is built from `backend/data/` plus all learned Q&A entries (cached for 60 seconds).
 4. The model is called through OpenRouter with two tools available. If it requests a tool, the tool runs and the model is called again. This happens at most three times per message, after which the model must answer without tools.
@@ -453,8 +456,8 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | Rotate the OpenRouter key | `aws ssm put-parameter --name /twin/dev/openrouter_api_key --type SecureString --value ... --overwrite`. New Lambda instances pick it up without a redeploy. |
 | Change model or reasoning effort | Edit `terraform/terraform.tfvars` in a pull request. The evals run on it automatically; merging it deploys the change. |
 | Monitor spending | OpenRouter dashboard, per API key. |
-| Delete old traces in Langfuse | Automatic: the **Delete old traces** workflow runs once a day and deletes what is older than 25 days. It needs the repository secrets `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`, and does nothing without them. GitHub switches scheduled workflows off after 60 days without activity in the repository: turn it on again in the Actions tab. |
-| Read real chats | `./scripts/read_chats.sh --days 7` on the laptop. It picks random chats of visitors who agreed and opens them on a page for notes. The keys of the live Langfuse project belong into `.env.langfuse` (`LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL=https://cloud.langfuse.com`), not into `.env`. The chats are saved in `../twin-live-chats`, outside the repository; what is gone from Langfuse is removed there at the next start. |
+| Delete old traces in Langfuse | Automatic: the **Delete old traces** workflow runs once a day and deletes what is older than 25 days, thumbs included. It needs the repository secrets `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`, and does nothing without them. GitHub switches scheduled workflows off after 60 days without activity in the repository: turn it on again in the Actions tab. |
+| Read real chats | `./scripts/read_chats.sh --days 7` on the laptop. It picks random chats of visitors who agreed, adds the others with a thumbs down, and opens them on a page for notes. The keys of the live Langfuse project belong into `.env.langfuse` (`LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL=https://cloud.langfuse.com`), not into `.env`. The chats are saved in `../twin-live-chats`, outside the repository; what is gone from Langfuse is removed there at the next start. |
 | View logs | CloudWatch Logs group `/aws/lambda/twin-<env>-backend`. |
 
 ---

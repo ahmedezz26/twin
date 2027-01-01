@@ -163,6 +163,15 @@ class Step:
                 return self._observation.start_observation(name=name, as_type=kind, **details)
         return None
 
+    @property
+    def trace_id(self) -> str | None:
+        """Of the trace that this step belongs to; None if nothing is recorded"""
+        trace_id: str | None = None
+        if self._observation is not None:
+            with _safely():
+                trace_id = self._observation.trace_id
+        return trace_id
+
     def step(self, name: str, kind: Literal["span", "tool", "agent"] = "span", **details: Any) -> "Step":
         """Start a step inside this one"""
         return Step(self._start(name, kind, details), self._session_id)

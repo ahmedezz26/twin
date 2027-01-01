@@ -3,12 +3,13 @@
 import json
 import secrets
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from langfuse_api import Json, find_steps
-from trace_deletion import FINDABLE_DAYS
+import thumbs
+from langfuse_api import Json, find_scores, find_steps
+from trace_deletion import FINDABLE_DAYS, THUMBS_PER_REQUEST
 
 TIMEOUT_SECONDS = 60  # a page of steps with their texts can have several MB
 STEPS_PER_PAGE = "1000"
@@ -38,12 +39,18 @@ def find(days: int) -> dict[str, dict[str, datetime]]:
     return dict(found)
 
 
+def find_thumbs() -> dict[str, bool]:
+    """The answers that visitors rated: the trace, and whether the thumb was up"""
+    search = {"name": thumbs.NAME, "environment": "live", "fields": "subject", "limit": str(THUMBS_PER_REQUEST)}
+    return {score["subject"]["id"]: score["value"] for score in find_scores(search, TIMEOUT_SECONDS)}
+
+
 def pick(sessions: Sequence[str], count: int) -> list[str]:
     """A random choice, so that what we read is a fair picture of all chats and not only of the newest ones"""
     return secrets.SystemRandom().sample(sessions, min(count, len(sessions)))
 
 
-def download(sessions: Sequence[str]) -> list[Json]:
+def download(sessions: Sequence[str], rated: Mapping[str, bool]) -> list[Json]:
     """The whole chats with everything that the page shows, the oldest chat first"""
     if not sessions:
         return []
@@ -58,10 +65,12 @@ def download(sessions: Sequence[str]) -> list[Json]:
     chats: dict[str, dict[str, list[Json]]] = defaultdict(lambda: defaultdict(list))
     for step in find_steps(search, TIMEOUT_SECONDS):
         chats[step["sessionId"]][step["traceId"]].append(step)
-    return sorted((_chat(session, traces) for session, traces in chats.items()), key=lambda chat: str(chat["started"]))
+    return sorted(
+        (_chat(session, traces, rated) for session, traces in chats.items()), key=lambda chat: str(chat["started"])
+    )
 
 
-def _chat(session: str, traces: dict[str, list[Json]]) -> Json:
+def _chat(session: str, traces: dict[str, list[Json]], rated: Mapping[str, bool]) -> Json:
     questions = []
     for steps in traces.values():
         root = next((step for step in steps if step["name"] == "answer-question"), None)
@@ -75,7 +84,7 @@ def _chat(session: str, traces: dict[str, list[Json]]) -> Json:
         "release": first.get("release", ""),
         "signed_in": first.get("metadata", {}).get("signed_in"),
         "prompt": next((_prompt(step) for _, steps in questions for step in steps if step["type"] == "GENERATION"), ""),
-        "messages": [_message(root, steps) for root, steps in questions],
+        "messages": [_message(root, steps) | {"thumb": rated.get(root["traceId"])} for root, steps in questions],
     }
 
 

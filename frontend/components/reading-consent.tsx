@@ -29,6 +29,7 @@ export default function ReadingConsent({ ticked, onChange }: { ticked: boolean; 
                         helps with that.
                     </li>
                     <li>Email addresses and phone numbers are removed first, as far as they are recognised.</li>
+                    <li>You can rate the answers with a thumb up or down. It is stored and deleted with the chat.</li>
                     <li>If you are signed in, you can delete it earlier: delete the chat in the sidebar.</li>
                     <li>If you don&apos;t agree, this chat isn&apos;t read, and the twin works the same.</li>
                 </ul>
