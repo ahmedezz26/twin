@@ -56,8 +56,7 @@ class Settings(BaseSettings):
     # AWS sets this on every Lambda. Empty anywhere else
     aws_lambda_function_name: str = ""
 
-    # Learned Q&A: local files, or the knowledge bucket on Lambda
-    knowledge_bucket: str = ""
+    # Without a database (also in the evals): what the twin learned on Telegram, as local files
     knowledge_dir: Path = REPO_DIR / "knowledge"
 
     # Secrets: locally the value itself (.env); on Lambda only the SSM parameter NAME (*_param)

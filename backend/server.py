@@ -27,7 +27,7 @@ from auth import CurrentUser, SignedInUser, Unknown, end_session, start_session
 from config import get_settings
 from context import PROMPT_HASH, language_note, prompt
 from database import ConversationSummary, NotYourConversationError, StoredMessage
-from knowledge import add_qa, list_qa, pop_pending
+from knowledge import list_qa, save_reply
 from ssm_secrets import get_secret
 from tools import get_telegram_chat_id, handle_tool_calls, send_telegram, tools
 
@@ -472,17 +472,22 @@ async def telegram_webhook(
             print("Telegram webhook: not a text reply, ignored")
             return {"ok": True}
 
-        pending = pop_pending(reply_to["message_id"])
-        if pending is None:
+        question = save_reply(reply_to["message_id"], answer)
+        if question is None:
             send_telegram(
                 "⚠️ I couldn't match this to a pending question. Reply directly to a 🚨 message.",
                 reply_to_message_id=message.get("message_id"),
             )
             return {"ok": True}
 
-        add_qa(pending["question"], answer)
         send_telegram("✅ Saved. Your twin now knows this.", reply_to_message_id=message.get("message_id"))
-        print(f"Telegram webhook: saved answer for: {pending['question'][:60]}")
+        print(f"Telegram webhook: saved answer for: {question[:60]}")
+    except psycopg.OperationalError as e:
+        database.report_problem("Reply on Telegram not saved", e)
+        send_telegram(
+            "⚠️ I couldn't save your answer. Please reply to the question again in a few minutes.",
+            reply_to_message_id=message.get("message_id"),
+        )
     except Exception:  # noqa: BLE001 - webhook must always answer 200, or Telegram retries the update
         print("Error handling Telegram webhook:")
         traceback.print_exc()

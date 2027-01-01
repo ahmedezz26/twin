@@ -67,7 +67,7 @@ fi
 echo "✅ Infrastructure for ${ENVIRONMENT} has been destroyed!"
 echo ""
 echo "ℹ️ Kept on purpose (not managed by this environment):"
-echo "   - Learned Q&A in s3://${PROJECT_NAME}-knowledge-${AWS_ACCOUNT_ID}"
+echo "   - Conversations and learned Q&A in the PostgreSQL database (Neon)"
 echo "   - Secrets in SSM Parameter Store (/${PROJECT_NAME}/...)"
 echo "   - Backend images in the ECR repository ${PROJECT_NAME}-backend"
 echo ""

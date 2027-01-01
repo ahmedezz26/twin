@@ -7,7 +7,7 @@ Costs money (about $0.001 per question). Run from the repo root, with Langfuse r
     uv run --directory backend python -m evals.ask evals/questions/try.yaml
 
 Needs in .env: EVALS_OPENROUTER_API_KEY, LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY.
-Needs knowledge/live-copy/qa/: the learned answers, copied from the live twin's bucket (private, ignored by git).
+Needs knowledge/live-copy/qa/: the learned answers, copied from the live twin (private, ignored by git).
 """
 
 import argparse

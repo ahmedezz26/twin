@@ -54,8 +54,7 @@ flowchart LR
     TG[Telegram] -->|POST /telegram-webhook<br/>secret header| APIGW
     APIGW --> L[Lambda<br/>FastAPI in a Docker image]
     L -->|chat completions + tools| OR[OpenRouter<br/>GPT-6.1 Terra]
-    L -->|conversations, notification counters| PG[(PostgreSQL on Neon<br/>Frankfurt)]
-    L -->|learned Q&A| S3K[S3 knowledge bucket<br/>persistent, shared]
+    L -->|conversations, learned Q&A,<br/>notification counters| PG[(PostgreSQL on Neon<br/>Frankfurt)]
     L -->|secrets at cold start| SSM[SSM Parameter Store<br/>SecureString]
     L -->|notifications| TG
 ```
@@ -66,8 +65,7 @@ flowchart LR
 | API Gateway (REST API) | Public API with throttling (`/chat/stream`, `/feedback`, `/session`, `/conversations`, `/health`, `/telegram-webhook`); passes answers on piece by piece | Per environment, managed by Terraform |
 | Lambda (Docker image) | FastAPI backend: prompt building, LLM calls, tools, webhook. [Lambda Web Adapter](https://github.com/aws/aws-lambda-web-adapter) turns Lambda events into web requests | Per environment, managed by Terraform |
 | ECR repository | The backend's Docker images | Created once by hand; **survives destroy** |
-| PostgreSQL (Neon) | Conversation history and how many Telegram messages each chat has sent; a chat is deleted 30 days after its last message, the next time any chat is saved | Project created once by hand, tables by the migrations |
-| S3 knowledge bucket | Questions answered by Ezz via Telegram | Created once by hand; **survives destroy** |
+| PostgreSQL (Neon) | The questions Ezz answered on Telegram, conversation history, and how many Telegram messages each chat has sent; a chat is deleted 30 days after its last message, the next time any chat is saved | Project created once by hand, tables by the migrations; **survives destroy** |
 | SSM Parameter Store | OpenRouter API key, Telegram bot token, webhook secret, chat ID | Created once by hand; **survives destroy** |
 | S3 state bucket | Terraform remote state with S3-native locking | Created once by hand |
 
@@ -100,7 +98,7 @@ flowchart LR
 │   ├── context.py             # System prompt (grounding rules, style, learned Q&A, tool rules)
 │   ├── resources.py           # Loads the profile, answers and style notes from data/
 │   ├── tools.py               # LLM tools, Telegram sender, per-session notification limit
-│   ├── knowledge.py           # Learned Q&A store (S3 in AWS, local folder in development)
+│   ├── knowledge.py           # Learned Q&A: open questions and answers (PostgreSQL, or local files without a database)
 │   ├── auth.py                # Who is asking: checks the Google sign-in, then our own sessions
 │   ├── database.py            # Conversations in PostgreSQL (local development for now): all the SQL
 │   ├── migrations/            # Alembic migrations that create the database tables
@@ -182,17 +180,17 @@ The email check rejects malformed addresses and invented domains, but it **canno
 sequenceDiagram
     participant V as Visitor
     participant T as Twin (Lambda)
-    participant K as Knowledge bucket
+    participant K as PostgreSQL
     participant TG as Telegram
     participant E as Ezz
 
     V->>T: Career question not in the data
     T->>TG: Notification
-    T->>K: pending/<message_id>.json
+    T->>K: Save the open question with its message ID
     T-->>V: "I've passed this on"
     E->>TG: Replies to the notification
     TG->>T: POST /telegram-webhook (secret header)
-    T->>K: Match reply by message ID, save qa/<timestamp>.json
+    T->>K: Match the reply by message ID, save the answer
     T->>TG: "Saved" confirmation
     V->>T: Same question later
     T-->>V: Answers from the learned Q&A
@@ -237,20 +235,7 @@ Replace `<ACCOUNT_ID>` with your 12-digit AWS account ID. The commands below use
 
 Create an S3 bucket named `twin-terraform-state-<ACCOUNT_ID>` with versioning, encryption and public access blocked. State locking uses S3 lock files (`use_lockfile=true`), so no DynamoDB table is needed.
 
-### 2. Knowledge bucket
-
-This bucket holds the learned Q&A. It is deliberately **not** managed by Terraform, so destroying an environment never deletes it.
-
-```bash
-aws s3api create-bucket --bucket twin-knowledge-<ACCOUNT_ID> --region eu-north-1 \
-  --create-bucket-configuration LocationConstraint=eu-north-1
-aws s3api put-bucket-versioning --bucket twin-knowledge-<ACCOUNT_ID> \
-  --versioning-configuration Status=Enabled
-aws s3api put-public-access-block --bucket twin-knowledge-<ACCOUNT_ID> \
-  --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
-```
-
-### 3. ECR repository
+### 2. ECR repository
 
 Holds the backend's Docker images, shared by all environments. It must exist before the first deploy, because Lambda needs an image to start from. Tags are immutable, and every upload is scanned for known vulnerabilities.
 
@@ -259,7 +244,7 @@ aws ecr create-repository --repository-name twin-backend --region eu-north-1 \
   --image-tag-mutability IMMUTABLE --image-scanning-configuration scanOnPush=true
 ```
 
-### 4. Secrets in SSM Parameter Store
+### 3. Secrets in SSM Parameter Store
 
 Values are read with `read -s`, so they never appear on screen or in shell history.
 
@@ -280,7 +265,7 @@ read -s V && aws ssm put-parameter --name /twin/telegram/chat_id   --type String
 aws ssm put-parameter --name /twin/telegram/webhook_secret --type SecureString --value "$(openssl rand -hex 32)" --region eu-north-1
 ```
 
-### 5. GitHub Actions (OIDC)
+### 4. GitHub Actions (OIDC)
 
 1. Create an IAM OIDC provider for `token.actions.githubusercontent.com` and an IAM role (for example `github-actions-twin-deploy`) with permissions to manage the resources in `terraform/`, and to upload images to the `twin-backend` repository (`ecr:GetAuthorizationToken`, plus push, `ecr:DescribeImages` and `ecr:GetRepositoryPolicy` on that repository only), to read the database address (`ssm:GetParameter` on `/twin/<env>/database_url` only), and to manage the backend's log group (`logs:CreateLogGroup`, `logs:DeleteLogGroup`, `logs:PutRetentionPolicy`, `logs:DeleteRetentionPolicy`, `logs:ListTagsForResource`, `logs:TagResource` and `logs:UntagResource` on `/aws/lambda/twin-*-backend` only).
 2. Restrict the role's trust policy to this repository. GitHub's OIDC subject includes immutable IDs:
@@ -297,7 +282,7 @@ aws ssm put-parameter --name /twin/telegram/webhook_secret --type SecureString -
    | `DEFAULT_AWS_REGION` | `eu-north-1` |
    | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Optional: the two keys of the Langfuse project. The deploy uses only the public one, the daily deletion both. Without them nothing is traced |
 
-### 6. Knowledge data
+### 5. Knowledge data
 
 Put the twin's source material in `backend/data/`: `facts.json` (names), `profile.md` (career, projects, courses, skills), `answers.md` (questions answered in the owner's own words) and `style.md` (how the owner talks). They are public, so keep phone numbers and other private details out. Everything the twin says about its owner must be traceable to these files or to the learned Q&A.
 
@@ -315,7 +300,7 @@ TELEGRAM_CHAT_ID=...
 TELEGRAM_WEBHOOK_SECRET=any-random-value-for-local-testing
 ```
 
-Locally, conversations and notification counters are stored in a PostgreSQL container (AWS uses PostgreSQL on Neon), and learned Q&A in `knowledge/`, which is git-ignored. After signing in with Google (top right), a sidebar shows that user's past chats; chatting works without signing in, just without the sidebar. The Google client ID is public and works only on the addresses registered for it; to use your own, create a web client in Google Cloud and change it in `compose.yaml` and `frontend/components/google-button.tsx`.
+Locally, conversations, notification counters and learned Q&A are stored in a PostgreSQL container (AWS uses PostgreSQL on Neon). After signing in with Google (top right), a sidebar shows that user's past chats; chatting works without signing in, just without the sidebar. The Google client ID is public and works only on the addresses registered for it; to use your own, create a web client in Google Cloud and change it in `compose.yaml` and `frontend/components/google-button.tsx`.
 
 **Quick start (Docker)**
 
@@ -438,7 +423,6 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | `OPENROUTER_MODEL`, `OPENROUTER_REASONING_EFFORT` | Model settings |
 | `OPENROUTER_API_KEY_PARAM` | SSM parameter **name** of the OpenRouter key |
 | `TELEGRAM_BOT_TOKEN_PARAM`, `TELEGRAM_WEBHOOK_SECRET_PARAM`, `TELEGRAM_CHAT_ID_PARAM` | SSM parameter **names** for Telegram |
-| `KNOWLEDGE_BUCKET` | Name of the persistent knowledge bucket |
 | `DATABASE_URL_PARAM` | Name of the SSM parameter with the PostgreSQL address |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY_PARAM`, `LANGFUSE_BASE_URL`, `LANGFUSE_ENVIRONMENT`, `LANGFUSE_RELEASE` | Traces in Langfuse, set only with a public key. Of the secret key only the SSM parameter **name** |
 | `CORS_ORIGINS` | Allowed frontend origin(s) |
@@ -449,8 +433,8 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 
 | Task | How |
 |---|---|
-| Destroy an environment | `./scripts/destroy.sh dev` or the **Destroy Environment** workflow (requires typing the environment name). The knowledge bucket and SSM secrets are kept. |
-| Correct or remove a learned answer | Edit or delete the object under `qa/` in the knowledge bucket. Versioning keeps previous copies. Changes take effect within 60 seconds. |
+| Destroy an environment | `./scripts/destroy.sh dev` or the **Destroy Environment** workflow (requires typing the environment name). The database, the SSM secrets and the Docker images are kept. |
+| Correct or remove a learned answer | Change or delete its row in the table `learned_answers`, for example in Neon's SQL editor. Changes take effect within 60 seconds. |
 | Rotate the OpenRouter key | `aws ssm put-parameter --name /twin/dev/openrouter_api_key --type SecureString --value ... --overwrite`. New Lambda instances pick it up without a redeploy. |
 | Change model or reasoning effort | Edit `terraform/terraform.tfvars` in a pull request. The evals run on it automatically; merging it deploys the change. |
 | Monitor spending | OpenRouter dashboard, per API key. |

@@ -168,7 +168,7 @@ def test_webhook_rejects_everything_when_no_secret_is_configured(client):
 
 
 def test_webhook_saves_a_reply_to_a_pending_question(client, webhook_configured, telegram):
-    knowledge.save_pending(1001, "What was your first car?", "session-1")
+    knowledge.save_pending(1001, "What was your first car?")
 
     response = post_webhook(client, telegram_reply("A red Golf", reply_to_message_id=1001))
 
@@ -187,8 +187,21 @@ def test_webhook_warns_when_the_reply_matches_no_question(client, webhook_config
     assert "couldn't match" in telegram[0]
 
 
+def test_webhook_says_so_when_the_answer_could_not_be_saved(client, webhook_configured, telegram, settings, capfd):
+    settings.database_url = "postgresql://twin:very-secret@127.0.0.1:1/twin"  # nothing listens on port 1
+
+    response = post_webhook(client, telegram_reply("A red Golf", reply_to_message_id=1001))
+
+    assert response.status_code == 200  # anything else, and Telegram sends the same reply again and again
+    assert len(telegram) == 1
+    assert "couldn't save" in telegram[0]
+    log = "".join(capfd.readouterr())
+    assert "DATABASE PROBLEM" in log
+    assert "127.0.0.1" not in log and "very-secret" not in log
+
+
 def test_webhook_ignores_other_chats(client, webhook_configured, telegram):
-    knowledge.save_pending(1001, "What was your first car?", "session-1")
+    knowledge.save_pending(1001, "What was your first car?")
 
     response = post_webhook(client, telegram_reply("I'm not Ahmed", 1001, chat_id="99999"))
 

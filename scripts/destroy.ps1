@@ -87,7 +87,7 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host "Infrastructure for $Environment has been destroyed!" -ForegroundColor Green
 Write-Host ""
 Write-Host "Kept on purpose (not managed by this environment):" -ForegroundColor Cyan
-Write-Host "   - Learned Q&A in s3://$ProjectName-knowledge-$awsAccountId" -ForegroundColor White
+Write-Host "   - Conversations and learned Q&A in the PostgreSQL database (Neon)" -ForegroundColor White
 Write-Host "   - Secrets in SSM Parameter Store (/$ProjectName/...)" -ForegroundColor White
 Write-Host "   - Backend images in the ECR repository $ProjectName-backend" -ForegroundColor White
 Write-Host ""
