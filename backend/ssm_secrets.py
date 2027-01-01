@@ -11,7 +11,12 @@ _cache: dict[str, str] = {}
 
 # The secrets the app knows: a typo like get_secret("telegram_bot_tokn") is a mypy error, not a runtime None
 SecretName = Literal[
-    "openrouter_api_key", "telegram_bot_token", "telegram_chat_id", "telegram_webhook_secret", "database_url"
+    "openrouter_api_key",
+    "telegram_bot_token",
+    "telegram_chat_id",
+    "telegram_webhook_secret",
+    "database_url",
+    "langfuse_secret_key",
 ]
 
 

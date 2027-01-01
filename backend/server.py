@@ -64,6 +64,8 @@ class ChatRequest(BaseModel):
 class StreamRequest(ChatRequest):
     # The visitor pressed Stop on the answer to this question: it must not stay in the conversation
     stopped_question: str | None = Field(default=None, max_length=MAX_MESSAGE_LENGTH)
+    # The visitor ticked the box on the first screen. Missing, e.g. from a page that is still open from before: no
+    allow_reading: bool = False
 
 
 class ChatResponse(BaseModel):
@@ -301,6 +303,7 @@ def stream_answer(
     session_id: str,
     stopped_question: str | None = None,
     user_id: str | Literal[Unknown.USER] | None = None,
+    allow_reading: bool = False,
 ) -> Generator[ServerSentEvent]:
     """Everything the visitor receives for one question: status, token..., then done (or error).
 
@@ -309,12 +312,20 @@ def stream_answer(
 
     The 200 status is sent before the first event, so an error can only be reported as an event.
     """
-    signed_in = "unknown" if user_id is Unknown.USER else user_id is not None  # never who it is
-    trace = tracing.start_answer(question, session_id, signed_in=signed_in, stopped_question=stopped_question)
+    trace = tracing.OFF
     answer = ""
     result = "stopped"  # what it stays when the visitor leaves before the end
     try:
         yield ServerSentEvent(event="status", data={"texts": status_messages.thinking()})
+        # After the first event: right after a cold start, loading langfuse takes about a second
+        if allow_reading:
+            trace = tracing.start_answer(
+                question,
+                session_id,
+                signed_in="unknown" if user_id is Unknown.USER else user_id is not None,  # never who it is
+                stopped_question=stopped_question,
+                allow_reading=True,  # the text that the visitor agreed to is the one of this release
+            )
         saved: list[StoredMessage] = []
         if user_id is not Unknown.USER:
             with trace.step("load-conversation") as step:
@@ -409,7 +420,7 @@ async def chat(request: ChatRequest) -> ChatResponse:
 def chat_stream(request: StreamRequest, user_id: CurrentUser) -> Iterator[ServerSentEvent]:
     """Same as /chat, but the answer arrives piece by piece as Server-Sent Events"""
     session_id = str(request.session_id or uuid.uuid4())
-    yield from stream_answer(request.message, session_id, request.stopped_question, user_id)
+    yield from stream_answer(request.message, session_id, request.stopped_question, user_id, request.allow_reading)
 
 
 @app.post("/telegram-webhook")

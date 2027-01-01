@@ -7,6 +7,7 @@ import DeleteDialog from '@/components/delete-dialog';
 import MessageText from '@/components/message-text';
 import Portrait from '@/components/portrait';
 import { RadarField } from '@/components/radar';
+import ReadingConsent from '@/components/reading-consent';
 import Sidebar, { ICON_BUTTON } from '@/components/sidebar';
 import StatusLine from '@/components/status-line';
 import { pace, streamChat, wakeBackend } from '@/lib/chat-stream';
@@ -19,6 +20,7 @@ import {
 } from '@/lib/conversations';
 import { morph } from '@/lib/morph';
 import { finishReopening, lastOpenChat, rememberOpenChat } from '@/lib/open-chat';
+import { agreeFor, isAgreed, lastTick, rememberTick } from '@/lib/reading-consent';
 import { applySavedFold, setSidebarFolded } from '@/lib/sidebar-folded';
 import { applySignIn, currentSignIn, SignInExpiredError, type SignIn } from '@/lib/sign-in';
 import { useSignIn } from '@/lib/use-sign-in';
@@ -80,6 +82,7 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
     const visitorChatRef = useRef<string | null>(null); // a chat without an owner, kept when its visitor signs in
     const isReopenedRef = useRef(false); // the chat from before a refresh is looked up only once
     const [toDelete, setToDelete] = useState<ConversationSummary | null>(null);
+    const [mayRead, setMayRead] = useState(false); // the box for the next new chat; lib/reading-consent.ts has the rest
     const [isFollowing, setIsFollowing] = useState(true); // stays at the newest words until the visitor scrolls up
     const lastScrollTop = useRef(0);
     const pageRef = useRef<HTMLDivElement>(null);
@@ -180,6 +183,8 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
         if (signIn === undefined) return; // not known yet
         if (!isReopenedRef.current) {
             isReopenedRef.current = true;
+            // Only known in the browser, like the chat below
+            setMayRead(lastTick(signIn?.userId ?? null));
             const id = signIn && !signIn.expired ? lastOpenChat() : null;
             // eslint-disable-next-line react-hooks/set-state-in-effect -- the extra render shows "Opening your chat..."
             if (id) return reopenChat(id);
@@ -217,6 +222,9 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
         // A phone's keyboard would cover the answer
         if (window.matchMedia('(pointer: coarse)').matches) inputRef.current?.blur();
 
+        // One choice per chat, made before its first question: later ones are sent together with everything before them
+        if (!hasMessages) agreeFor(mayRead ? sessionId : null);
+
         const showQuestion = () => setMessages(prev => [...prev, userMessage]);
         if (hasMessages) showQuestion();
         else await morph(showQuestion);
@@ -250,7 +258,15 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
             ]);
 
         try {
-            const events = streamChat(question, sessionId, messages.at(-1)?.stoppedQuestion, abort.signal);
+            const events = streamChat(
+                {
+                    message: question,
+                    sessionId,
+                    stoppedQuestion: messages.at(-1)?.stoppedQuestion,
+                    allowReading: isAgreed(sessionId),
+                },
+                abort.signal
+            );
             for await (const event of pace(events, CHARACTERS_PER_SECOND, abort.signal)) {
                 if (event.type === 'status') {
                     setStatusTexts(event.texts);
@@ -495,11 +511,13 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
                     </div>
                 )}
                 {isGreeting && (
-                    // Said once, before the first question, and not under every chat, where a phone needs the space.
-                    // Must stay true: the 30 days are CHAT_LIFETIME in backend/database.py
-                    <p className="px-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 text-center text-xs text-balance text-ink-soft reopening:hidden">
-                        Chats are kept for about 30 days and Ezz may read them.
-                    </p>
+                    <ReadingConsent
+                        ticked={mayRead}
+                        onChange={(ticked) => {
+                            setMayRead(ticked);
+                            rememberTick(ticked, signIn?.userId ?? null);
+                        }}
+                    />
                 )}
             </div>
             {toDelete && (

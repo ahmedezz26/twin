@@ -10,6 +10,7 @@ echo "🚀 Deploying ${PROJECT_NAME} to ${ENVIRONMENT}..."
 cd "$(dirname "$0")/.."        # project root
 echo "🐳 Building and uploading the Docker image..."
 IMAGE_URI=$(./scripts/push_image.sh "$PROJECT_NAME")
+RELEASE=$(git rev-parse --short HEAD)
 
 # 2. Update the database's tables, before the code that needs them goes live
 echo "🗄️ Updating the database..."
@@ -34,9 +35,9 @@ fi
 
 # Use prod.tfvars for production environment
 if [ "$ENVIRONMENT" = "prod" ]; then
-  TF_APPLY_CMD=(terraform apply -var-file=prod.tfvars -var="project_name=$PROJECT_NAME" -var="environment=$ENVIRONMENT" -var="image_uri=$IMAGE_URI" -auto-approve)
+  TF_APPLY_CMD=(terraform apply -var-file=prod.tfvars -var="project_name=$PROJECT_NAME" -var="environment=$ENVIRONMENT" -var="image_uri=$IMAGE_URI" -var="release=$RELEASE" -auto-approve)
 else
-  TF_APPLY_CMD=(terraform apply -var="project_name=$PROJECT_NAME" -var="environment=$ENVIRONMENT" -var="image_uri=$IMAGE_URI" -auto-approve)
+  TF_APPLY_CMD=(terraform apply -var="project_name=$PROJECT_NAME" -var="environment=$ENVIRONMENT" -var="image_uri=$IMAGE_URI" -var="release=$RELEASE" -auto-approve)
 fi
 
 echo "🎯 Applying Terraform..."

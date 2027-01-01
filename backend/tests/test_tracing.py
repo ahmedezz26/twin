@@ -11,7 +11,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx2
 import pytest
-from langfuse import Langfuse
 from openai import APIConnectionError
 from openai.types.chat import ChatCompletionChunk
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -22,7 +21,8 @@ import context
 import server
 import tracing
 from tests.test_database import DATABASE_IS_DOWN
-from tests.test_stream import FakeStream, ask, chunk, names, text_stream, tool_stream
+from tests.test_stream import FakeStream, chunk, names, text_stream, tool_stream
+from tests.test_stream import ask as ask_like_an_old_page
 
 EXPORTER = InMemorySpanExporter()
 
@@ -51,10 +51,14 @@ def traces(settings, monkeypatch):
     # Both at once: one key alone is refused
     keys = {"langfuse_public_key": "pk-test", "langfuse_secret_key": SecretStr("sk-test")}
     monkeypatch.setattr(config, "_settings", settings.model_copy(update=keys))
-    langfuse = Langfuse(public_key="pk-test", secret_key="sk-test", environment="test", span_exporter=EXPORTER)
-    monkeypatch.setattr(tracing, "_client", langfuse)
+    monkeypatch.setattr(tracing, "_client", tracing.new_client(span_exporter=EXPORTER))
     EXPORTER.clear()
     return lambda: [Recorded(span) for span in EXPORTER.get_finished_spans()]
+
+
+def ask(client, message="Where do you work?", **extra):
+    """A visitor who ticked the box: without it there is no trace, see the tests at the end"""
+    return ask_like_an_old_page(client, message, allow_reading=True, **extra)
 
 
 def usage_chunk():
@@ -162,7 +166,7 @@ def test_a_follow_up_shows_what_the_twin_remembered(client, llm, traces):
 
 def test_a_visitor_who_leaves_ends_the_trace_with_what_they_got(llm, traces):
     llm.answers = [text_stream("I work ", "at Acme.")]
-    events = server.stream_answer("Where do you work?", str(uuid.uuid4()))
+    events = server.stream_answer("Where do you work?", str(uuid.uuid4()), allow_reading=True)
     next(events)
     next(events)
 
@@ -207,7 +211,7 @@ def test_an_empty_answer_is_an_error_in_the_trace(client, llm, traces):
 
 @pytest.mark.parametrize(
     ("name", "arguments", "problem"),
-    [("order_pizza", {}, "Unknown tool"), ("record_user_details", {"mail": "a@b.c"}, "Invalid arguments")],
+    [("order_pizza", {}, "Unknown tool"), ("record_user_details", {"mail": "no"}, "Invalid arguments")],
 )
 def test_a_tool_that_fails_stands_out(client, llm, telegram, traces, name, arguments, problem):
     llm.answers = [tool_stream(name, arguments), text_stream("Sorry.")]
@@ -237,7 +241,10 @@ def test_questions_at_the_same_time_stay_apart(llm, traces):
     llm.answers = [text_stream("Same ", "answer.") for _ in range(8)]
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        list(pool.map(lambda i: list(server.stream_answer(f"Question {i}", str(uuid.uuid4()))), range(8)))
+        chats = pool.map(
+            lambda i: list(server.stream_answer(f"Question {i}", str(uuid.uuid4()), allow_reading=True)), range(8)
+        )
+        assert len(list(chats)) == 8
 
     steps = traces()
     roots = {step.trace_id: step for step in steps if step.name == "answer-question"}
@@ -276,3 +283,168 @@ def test_one_key_alone_is_refused():
         config.Settings(_env_file=None, langfuse_public_key="pk-test", langfuse_secret_key=None)
     with pytest.raises(ValidationError, match="must be set together"):
         config.Settings(_env_file=None, langfuse_public_key="", langfuse_secret_key=SecretStr("sk-test"))
+
+
+# --- Only with the visitor's consent --------------------------------------------------
+
+
+@pytest.mark.parametrize("answer", [{}, {"allow_reading": False}])
+def test_without_consent_nothing_is_sent(client, llm, traces, answer):
+    llm.answers = [text_stream("At Acme.")]
+
+    assert names(ask_like_an_old_page(client, **answer))[-1] == "done"
+
+    assert traces() == []
+
+
+def test_the_visitor_sees_a_sign_of_life_before_tracing_starts(llm, traces, monkeypatch):
+    # Right after a cold start, loading langfuse takes the small Lambda about a second
+    started = []
+
+    def start_answer(*args, **details):
+        started.append(args)
+        return tracing.OFF
+
+    monkeypatch.setattr(tracing, "start_answer", start_answer)
+    llm.answers = [text_stream("At Acme.")]
+    events = server.stream_answer("Where do you work?", str(uuid.uuid4()), allow_reading=True)
+
+    assert next(events).event == "status"
+    assert started == []
+    list(events)
+    assert len(started) == 1
+
+
+def test_an_agreed_trace_says_so(client, llm, traces):
+    llm.answers = [text_stream("At Acme.")]
+
+    ask(client)
+
+    assert traces()[-1]["metadata.allow_reading"] is True
+
+
+# --- What is removed before sending ----------------------------------------------------
+
+
+def test_contact_details_never_leave_in_any_step(client, llm, telegram, traces):
+    llm.answers = [
+        tool_stream("record_user_details", {"email": "lena@example.com", "notes": "Call 0151 23456789"}),
+        text_stream("Thanks! I passed on lena@example.com and +49 151 23456789."),
+        text_stream("Yes, you told me."),
+    ]
+    session_id = str(uuid.uuid4())
+
+    ask(client, "Write to lena@example.com or call +49 (151) 234-567-89", session_id=session_id)
+    ask(client, "Did I give you my address?", session_id=session_id, stopped_question="Is it lena@example.com?")
+
+    steps = traces()
+    sent = str([step.attributes for step in steps])
+    assert "lena" not in sent
+    assert "234" not in sent
+    first = next(step for step in steps if step.name == "answer-question")
+    assert first["input"] == "Write to [email address] or call [phone number]"
+    assert by_name(steps, "record_user_details")["input"] == {
+        "email": "[email address]",
+        "notes": "Call [phone number]",
+    }
+
+
+def test_the_visitor_still_gets_the_whole_answer(client, llm, traces):
+    llm.answers = [text_stream("I noted lena@example.com.")]
+
+    events = ask(client)
+
+    assert "".join(data["text"] for name, data in events if name == "token") == "I noted lena@example.com."
+
+
+@pytest.mark.parametrize(
+    "number",
+    [
+        "01012345678",
+        "+20 101 234 5678",
+        "0049 151 23456789",
+        "(0151) 2345-6789",
+        "+49 (0)151 2345678",
+        "0151/2345678",
+        "01.23.45.67.89",
+        "151 2345 6789",
+        "٠١٠١٢٣٤٥٦٧٨",
+    ],
+)
+def test_phone_numbers_are_recognised(number):
+    assert tracing.redact(f"My number is {number}.") == "My number is [phone number]."
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "At Valeo from 2022-09-01 to today",
+        "From 2016 to 2021, and 2022-2025",
+        "2027-01-01T16:26:03.389222+00:00",
+        "About 6,000 tokens, $0.0012, 100,000 users, 99.95%",
+        "11111111-1111-4111-8111-111111111111",
+        "gen-1767285123-AbC",
+        "9b0123456f12",
+        "From 01.09.2022 to 01.10.2023",
+    ],
+)
+def test_other_numbers_stay(text):
+    assert tracing.redact(text) == text
+
+
+def test_nothing_in_the_twins_own_prompt_is_removed():
+    prompt = context.prompt()
+    assert "@" in prompt  # the twin's public address, which a reader has to see to check an answer
+    assert tracing.redact(prompt) == prompt
+
+
+def test_a_patent_number_stays_however_it_is_written():
+    number = max(tracing.PUBLIC_NUMBERS, key=len)
+    spaced = f"DE {number[:2]} {number[2:6]} {number[6:9]} {number[9:]}"
+    assert tracing.redact(spaced) == spaced
+
+
+def test_numbers_and_settings_are_not_touched():
+    step = {"tokens": 12345678901, "cost": 0.0001234567, "ok": True, "none": None, "list": ["a@example.com", 1]}
+    assert tracing.redact(step) == {**step, "list": ["[email address]", 1]}
+
+
+def test_if_the_removal_fails_nothing_is_sent(client, llm, traces, monkeypatch):
+    def broken(data):
+        raise RuntimeError
+
+    monkeypatch.setattr(tracing, "redact", broken)
+    llm.answers = [text_stream("At Acme.")]
+
+    assert names(ask(client))[-1] == "done"
+
+    assert traces() == []
+
+
+# --- Keys ------------------------------------------------------------------------------
+
+
+def test_the_live_twin_reads_the_secret_key_from_ssm(settings, monkeypatch):
+    monkeypatch.setattr(tracing, "get_secret", {"langfuse_secret_key": "sk-from-ssm"}.get)
+    parts = {"langfuse_public_key": "pk-other", "langfuse_secret_key_param": "/twin/test/langfuse_secret_key"}
+    monkeypatch.setattr(config, "_settings", settings.model_copy(update=parts))
+    monkeypatch.setattr(tracing, "_client", None)
+
+    assert tracing._get_client() is not None
+
+
+def test_without_the_secret_key_in_ssm_the_twin_still_answers(client, llm, settings, monkeypatch):
+    monkeypatch.setattr(tracing, "get_secret", lambda name: None)
+    parts = {"langfuse_public_key": "pk-other", "langfuse_secret_key_param": "/twin/test/langfuse_secret_key"}
+    monkeypatch.setattr(config, "_settings", settings.model_copy(update=parts))
+    monkeypatch.setattr(tracing, "_client", None)
+    llm.answers = [text_stream("At Acme.")]
+
+    assert names(ask(client))[-1] == "done"
+    assert tracing._client is None
+
+
+def test_the_name_of_the_secret_key_in_ssm_is_enough():
+    config.Settings(_env_file=None, langfuse_public_key="pk-test", langfuse_secret_key_param="/twin/test/key")
+    with pytest.raises(ValidationError, match="must be set together"):
+        config.Settings(_env_file=None, langfuse_public_key="", langfuse_secret_key_param="/twin/test/key")

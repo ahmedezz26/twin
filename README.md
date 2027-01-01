@@ -36,6 +36,7 @@ The whole stack runs on AWS, is defined in Terraform, and is deployed through Gi
 - **Conversation memory.** Each chat session's history is stored in PostgreSQL, so the twin keeps context across messages.
 - **Sign in with Google (optional).** Signed-in visitors get a sidebar with their past chats, which they can reopen, continue and delete. Everyone else can chat without an account.
 - **Limited retention.** A chat is deleted about 30 days after its last message, and the page says so.
+- **Reading only with consent.** A chat is traced in Langfuse, to find the twin's mistakes, only when its visitor ticked the box on the first screen. Email addresses and phone numbers are removed before sending, and traces are deleted after 25 days.
 - **Infrastructure as code.** Every environment (`dev`, `test`, `prod`) is fully reproducible with Terraform and isolated by workspace.
 - **Behaviour evals.** Ezz read 100 test chats by hand and named what goes wrong. Every pull request that can change the answers asks the real model again, five times each: 54 regression tests show that what works keeps working, and one failed run blocks the pull request. 6 capability tests show whether the mistakes that still happen get rarer. The answers are checked with code and an LLM judge.
 - **CI/CD.** Every pull request runs linting, strict type checks, tests, a frontend build, Terraform validation and a Docker build that starts the backend and checks its health. `main` accepts only pull requests with all checks green, and each merge deploys automatically: it updates the database's tables, puts the new version live and checks that it answers. Environments can be deployed or destroyed from the GitHub Actions UI.
@@ -104,7 +105,7 @@ flowchart LR
 │   ├── auth.py                # Who is asking: checks the Google sign-in, then our own sessions
 │   ├── database.py            # Conversations in PostgreSQL (local development for now): all the SQL
 │   ├── migrations/            # Alembic migrations that create the database tables
-│   ├── tracing.py             # Optional: records every step of an answer in Langfuse (off without its keys)
+│   ├── tracing.py             # With the visitor's consent: records every step of an answer in Langfuse (off without its keys)
 │   ├── trace_deletion.py      # Deletes old traces, and those of a deleted chat
 │   ├── ssm_secrets.py         # Reads secrets from .env locally or SSM Parameter Store on Lambda
 │   ├── status_messages.py     # Playful "working on it" lines shown while an answer streams
@@ -200,7 +201,7 @@ Replies are matched to questions by Telegram **message ID**, not by parsing mess
 ## Security Design
 
 - **No secrets in code, Terraform state or Lambda configuration.** Secrets live in SSM Parameter Store as encrypted `SecureString` values. The Lambda receives only the parameter **names** and reads the values at cold start.
-- **Least-privilege access.** The Lambda role may read only its own OpenRouter key parameter and `/twin/telegram/*`.
+- **Least-privilege access.** The Lambda role may read only its own parameters (OpenRouter key, database address, Langfuse key) and `/twin/telegram/*`.
 - **Keyless CI/CD.** GitHub Actions authenticates to AWS through OIDC. The IAM role's trust policy is restricted to this repository using GitHub's immutable owner and repository IDs.
 - **Hardened workflows.** Actions are pinned to full commit SHAs and updated by Dependabot after a 7-day cooldown. Each job gets only the permissions it needs (CI has no AWS access at all), and workflow inputs reach shell scripts only through environment variables, never through `${{ }}` template expansion.
 - **Webhook authentication.** `/telegram-webhook` requires Telegram's secret-token header (compared in constant time) and accepts messages only from Ezz's own chat ID.
@@ -265,6 +266,9 @@ read -s V && aws ssm put-parameter --name /twin/dev/openrouter_api_key --type Se
 # It must exist before the first deploy, which creates the tables. The migrations use the direct address (without -pooler)
 read -s V && aws ssm put-parameter --name /twin/dev/database_url --type SecureString --value "$V" --region eu-north-1 && unset V
 
+# Optional: secret key of the Langfuse project for the traces (one per environment). Its public key is a GitHub secret, see below
+read -s V && aws ssm put-parameter --name /twin/dev/langfuse_secret_key --type SecureString --value "$V" --region eu-north-1 && unset V
+
 # Telegram (shared by all environments)
 read -s V && aws ssm put-parameter --name /twin/telegram/bot_token --type SecureString --value "$V" --region eu-north-1 && unset V
 read -s V && aws ssm put-parameter --name /twin/telegram/chat_id   --type String       --value "$V" --region eu-north-1 && unset V
@@ -286,6 +290,7 @@ aws ssm put-parameter --name /twin/telegram/webhook_secret --type SecureString -
    | `AWS_ROLE_ARN` | ARN of the GitHub Actions role |
    | `AWS_ACCOUNT_ID` | Your 12-digit AWS account ID |
    | `DEFAULT_AWS_REGION` | `eu-north-1` |
+   | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Optional: the two keys of the Langfuse project. The deploy uses only the public one, the daily deletion both. Without them nothing is traced |
 
 ### 6. Knowledge data
 
@@ -416,6 +421,8 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | `image_uri` | none | Backend image in ECR, by digest. Set by the deploy script |
 | `api_throttle_burst_limit` | `10` | API Gateway burst limit |
 | `api_throttle_rate_limit` | `5` | API Gateway requests per second |
+| `langfuse_public_key` | `""` | Public key of the Langfuse project, set by the deploy workflow. Empty: no traces |
+| `release` | `""` | The deployed commit, shown in every trace. Set by the deploy script |
 | `use_custom_domain` | `false` | Attach a custom domain to CloudFront |
 | `root_domain` | `""` | Apex domain when a custom domain is used |
 
@@ -428,6 +435,7 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | `TELEGRAM_BOT_TOKEN_PARAM`, `TELEGRAM_WEBHOOK_SECRET_PARAM`, `TELEGRAM_CHAT_ID_PARAM` | SSM parameter **names** for Telegram |
 | `KNOWLEDGE_BUCKET` | Name of the persistent knowledge bucket |
 | `DATABASE_URL_PARAM` | Name of the SSM parameter with the PostgreSQL address |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY_PARAM`, `LANGFUSE_BASE_URL`, `LANGFUSE_ENVIRONMENT`, `LANGFUSE_RELEASE` | Traces in Langfuse, set only with a public key. Of the secret key only the SSM parameter **name** |
 | `S3_BUCKET`, `USE_S3` | Notification counters. With `USE_S3=true` a database is required |
 | `CORS_ORIGINS` | Allowed frontend origin(s) |
 

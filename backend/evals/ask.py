@@ -47,7 +47,7 @@ def ask(chat: Chat) -> list[str]:
     for number, question in enumerate(chat.questions, start=1):
         start = time.monotonic()
         last = None
-        for event in server.stream_answer(question, session_id):
+        for event in server.stream_answer(question, session_id, allow_reading=True):
             last = event
         ending = last.event if last else "nothing"
         lines.append(
