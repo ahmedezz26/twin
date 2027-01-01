@@ -299,7 +299,7 @@ In December 2026, four models got the same prompt and the same 47 tests, five ru
 
 ### Where the twin stands
 
-Tests only know old mistakes. So before the tests were trusted, the live twin got two rounds of 100 new questions each, read in January 2027:
+Tests only know old mistakes. So the live twin also got two rounds of 100 new questions each. The answers were read in January 2027:
 
 | Round | Chats with a mistake | How they were read |
 |---|---|---|
