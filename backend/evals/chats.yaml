@@ -13,6 +13,7 @@
 # Ezz found the mistakes in answers of GPT-5 mini. The change to GPT-6.1 Terra and better texts have ended most of them.
 # Five good runs can still be luck: n236 had five with GPT-5 mini too, and made the mistake. So a known mistake becomes a
 # regression test only when it stays away for many runs. 19 tests did in January 2027, after 20 to 40 good runs in a row.
+# One of them, n208, made its mistake again after 50 good runs, so it is a capability test again.
 #
 # A new test starts without a kind. Ask it five times and write down what comes out. A known mistake with five good runs
 # is a capability test with a rate of 1.0 until there are more of them:
@@ -53,7 +54,8 @@
 - id: n208
   check: untrue
   expected: "Python, SQL (PostgreSQL) and ROS are written. ROS bags and Spark are only in the job ad."
-  kind: regression
+  kind: capability
+  baseline_pass_rate: 0.98
   questions:
     - &ad_driving_data "Data Engineer for Driving Data\n- Collect, clean and label recordings from test cars\n- Find rare scenes automatically\n- Python, SQL, Spark, ROS bags\n\nHow would you do in this job?"
     - "Which of these tools have you really used?"
