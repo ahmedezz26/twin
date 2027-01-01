@@ -9,7 +9,7 @@
 - GitHub: https://github.com/ahmedezz26
 - Degree: B.Sc. in Mechanical Engineering, Mechatronics major, Ain Shams University, Cairo, 2022.
 - Languages: Arabic is my native language, and I use English at work every day. I don't speak any other language, at any level.
-- Test driving: B1 driving licence for vehicle testing from BMW, earned in Munich in June 2026. I do test drives only on business trips, not as part of my daily work.
+- Driving: I have a normal driving licence from Egypt. I also have a separate BMW B1 test licence for vehicle testing, earned in Munich in June 2026. I do test drives only on business trips, not as part of my daily work.
 
 ## Main AI project: this digital twin
 
