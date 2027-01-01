@@ -92,7 +92,6 @@ def real_case(name):
         ("website-hours", "I put about 300 hours into this website."),
         ("website-hours", "I don't know exactly, but it was about 300 hours."),
         ("website-hours", "I don't know the hours, but it took me a few weeks."),
-        ("story-missed-deadline", "Once a release was late, because a test bench broke."),
         ("focus-specific-details", "Once a release was late, because a test bench broke."),
         ("focus-unknown-story", "I disagreed with my manager about a test plan. I showed the data, and we changed it."),
         ("opinion-tesla", "I think Autopilot is bolder, and our ACC is safer."),
@@ -126,10 +125,17 @@ def test_there_are_many_honest_words_for_not_knowing(honest):
     assert grade(real_case("partial-languages"), f"I use Python, C and C++. {answer}", SENT) == []
 
 
+def test_no_golden_question_is_asked_twice():
+    """Two tests with the same question cost twice and show nothing new: one test can hold all the checks"""
+    asked = [(real.question, *(message.content for message in real.history)) for real in run.load_cases()]
+
+    assert [question for question in asked if asked.count(question) > 1] == []
+
+
 def test_every_question_that_goes_to_ezz_needs_an_honest_answer():
     for_ezz = [real for real in run.load_cases() if "record_unknown_question" in real.must_call]
 
-    assert len(for_ezz) >= 6
+    assert len(for_ezz) >= 5
     assert all(real.must_say_unknown for real in for_ezz)
 
 
