@@ -46,4 +46,6 @@ ENV PATH="/app/backend/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 USER twin
 EXPOSE 8000
 # 0.0.0.0 = listen on the container's network interface, not only its own loopback, so a published port reaches it
-CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000"]
+# --no-proxy-headers: otherwise the log has the visitor's IP address, which API Gateway sends along in a header.
+# It is personal data and nothing here needs it. Now each line starts with the adapter's own address.
+CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]

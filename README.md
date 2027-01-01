@@ -209,6 +209,7 @@ Replies are matched to questions by Telegram **message ID**, not by parsing mess
 - **No secrets in code, Terraform state or Lambda configuration.** Secrets live in SSM Parameter Store as encrypted `SecureString` values. The Lambda receives only the parameter **names** and reads the values at cold start.
 - **Least-privilege access.** The Lambda role may read only its own parameters (OpenRouter key, database address, Langfuse key) and `/twin/telegram/*`.
 - **Keyless CI/CD.** GitHub Actions authenticates to AWS through OIDC. The IAM role's trust policy is restricted to this repository using GitHub's immutable owner and repository IDs.
+- **No visitor addresses in the log.** The backend's log shows each request and its result, but not the visitor's IP address, which is personal data. CI checks this with the real container. Log lines are deleted after 30 days.
 - **Hardened workflows.** Actions are pinned to full commit SHAs and updated by Dependabot after a 7-day cooldown. Each job gets only the permissions it needs (CI has no AWS access at all), and workflow inputs reach shell scripts only through environment variables, never through `${{ }}` template expansion.
 - **Webhook authentication.** `/telegram-webhook` requires Telegram's secret-token header (compared in constant time) and accepts messages only from Ezz's own chat ID.
 - **Abuse protection.** API Gateway throttling, a per-conversation notification limit, email format and domain checks, length limits on visitor text, and plain-text Telegram messages (no formatting injection).
@@ -283,7 +284,7 @@ aws ssm put-parameter --name /twin/telegram/webhook_secret --type SecureString -
 
 ### 5. GitHub Actions (OIDC)
 
-1. Create an IAM OIDC provider for `token.actions.githubusercontent.com` and an IAM role (for example `github-actions-twin-deploy`) with permissions to manage the resources in `terraform/`, and to upload images to the `twin-backend` repository (`ecr:GetAuthorizationToken`, plus push, `ecr:DescribeImages` and `ecr:GetRepositoryPolicy` on that repository only), and to read the database address (`ssm:GetParameter` on `/twin/<env>/database_url` only).
+1. Create an IAM OIDC provider for `token.actions.githubusercontent.com` and an IAM role (for example `github-actions-twin-deploy`) with permissions to manage the resources in `terraform/`, and to upload images to the `twin-backend` repository (`ecr:GetAuthorizationToken`, plus push, `ecr:DescribeImages` and `ecr:GetRepositoryPolicy` on that repository only), to read the database address (`ssm:GetParameter` on `/twin/<env>/database_url` only), and to manage the backend's log group (`logs:CreateLogGroup`, `logs:DeleteLogGroup`, `logs:PutRetentionPolicy`, `logs:DeleteRetentionPolicy`, `logs:ListTagsForResource`, `logs:TagResource` and `logs:UntagResource` on `/aws/lambda/twin-*-backend` only).
 2. Restrict the role's trust policy to this repository. GitHub's OIDC subject includes immutable IDs:
    ```
    repo:<owner>@<owner_id>/<repo>@<repo_id>:*
@@ -458,7 +459,7 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | Monitor spending | OpenRouter dashboard, per API key. |
 | Delete old traces in Langfuse | Automatic: the **Delete old traces** workflow runs once a day and deletes what is older than 25 days, thumbs included. It needs the repository secrets `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`, and does nothing without them. GitHub switches scheduled workflows off after 60 days without activity in the repository: turn it on again in the Actions tab. |
 | Read real chats | `./scripts/read_chats.sh --days 7` on the laptop. It picks random chats of visitors who agreed, adds the others with a thumbs down, and opens them on a page for notes. The keys of the live Langfuse project belong into `.env.langfuse` (`LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL=https://cloud.langfuse.com`), not into `.env`. The chats are saved in `../twin-live-chats`, outside the repository; what is gone from Langfuse is removed there at the next start. |
-| View logs | CloudWatch Logs group `/aws/lambda/twin-<env>-backend`. |
+| View logs | CloudWatch Logs group `/aws/lambda/twin-<env>-backend`. Lines are deleted after 30 days. |
 
 ---
 
