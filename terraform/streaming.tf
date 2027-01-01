@@ -30,7 +30,22 @@ locals {
   }
 }
 
+# What the backend prints. Without this, AWS creates the group itself and keeps every line forever
+resource "aws_cloudwatch_log_group" "backend" {
+  name              = "/aws/lambda/${local.name_prefix}-backend"
+  retention_in_days = 30
+  tags              = local.common_tags
+}
+
+# Only for the next deploy: AWS has already created the group of the live twin. Delete this block afterwards
+import {
+  to = aws_cloudwatch_log_group.backend
+  id = "/aws/lambda/twin-dev-backend"
+}
+
 resource "aws_lambda_function" "backend" {
+  depends_on = [aws_cloudwatch_log_group.backend] # or the first start creates the group before Terraform does
+
   function_name = "${local.name_prefix}-backend"
   role          = aws_iam_role.lambda_role.arn
   package_type  = "Image"
