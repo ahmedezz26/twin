@@ -42,11 +42,10 @@ fi
 # Select the workspace
 terraform workspace select "$ENVIRONMENT"
 
-echo "📦 Emptying S3 buckets..."
+echo "📦 Emptying the frontend bucket..."
 
-# Get bucket names with account ID (matching Day 4 naming)
+# Get the bucket name with account ID (matching Day 4 naming)
 FRONTEND_BUCKET="${PROJECT_NAME}-${ENVIRONMENT}-frontend-${AWS_ACCOUNT_ID}"
-MEMORY_BUCKET="${PROJECT_NAME}-${ENVIRONMENT}-memory-${AWS_ACCOUNT_ID}"
 
 # Empty frontend bucket if it exists
 if aws s3 ls "s3://$FRONTEND_BUCKET" 2>/dev/null; then
@@ -54,14 +53,6 @@ if aws s3 ls "s3://$FRONTEND_BUCKET" 2>/dev/null; then
     aws s3 rm "s3://$FRONTEND_BUCKET" --recursive
 else
     echo "  Frontend bucket not found or already empty"
-fi
-
-# Empty memory bucket if it exists
-if aws s3 ls "s3://$MEMORY_BUCKET" 2>/dev/null; then
-    echo "  Emptying $MEMORY_BUCKET..."
-    aws s3 rm "s3://$MEMORY_BUCKET" --recursive
-else
-    echo "  Memory bucket not found or already empty"
 fi
 
 echo "🔥 Running terraform destroy..."

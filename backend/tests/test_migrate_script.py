@@ -41,15 +41,15 @@ def migrate(tmp_path, empty_database):
 def test_brings_an_older_database_up_to_date(migrate, empty_database):
     assert migrate().returncode == 0  # from empty to the newest version
     with psycopg.connect(empty_database) as connection:
-        connection.execute("DROP TABLE sessions")
-        connection.execute("UPDATE alembic_version SET version_num = '0002'")
+        connection.execute("DROP TABLE notifications")
+        connection.execute("UPDATE alembic_version SET version_num = '0003'")
 
     result = migrate()
 
     assert result.returncode == 0, result.stderr
     assert "/twin/dev/database_url" in migrate.asked.read_text()
     with psycopg.connect(empty_database) as connection:
-        assert connection.execute("SELECT count(*) FROM sessions").fetchone() == (0,)
+        assert connection.execute("SELECT count(*) FROM notifications").fetchone() == (0,)
 
 
 def test_running_it_again_changes_nothing(migrate):

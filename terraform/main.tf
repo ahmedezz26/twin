@@ -35,8 +35,6 @@ locals {
   # What the backend reads as its settings (backend/config.py)
   backend_environment = merge(local.langfuse_environment, {
     CORS_ORIGINS                = var.use_custom_domain ? "https://${var.root_domain},https://www.${var.root_domain}" : "https://${aws_cloudfront_distribution.main.domain_name}"
-    S3_BUCKET                   = aws_s3_bucket.memory.id
-    USE_S3                      = "true"
     OPENROUTER_MODEL            = var.openrouter_model
     OPENROUTER_REASONING_EFFORT = var.openrouter_reasoning_effort
     OPENROUTER_API_KEY_PARAM    = local.openrouter_key_param
@@ -67,29 +65,6 @@ locals {
     Project     = var.project_name
     Environment = var.environment
     ManagedBy   = "terraform"
-  }
-}
-
-# S3 bucket for the notification counters (the conversations are in PostgreSQL)
-resource "aws_s3_bucket" "memory" {
-  bucket = "${local.name_prefix}-memory-${data.aws_caller_identity.current.account_id}"
-  tags   = local.common_tags
-}
-
-resource "aws_s3_bucket_public_access_block" "memory" {
-  bucket = aws_s3_bucket.memory.id
-
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
-
-resource "aws_s3_bucket_ownership_controls" "memory" {
-  bucket = aws_s3_bucket.memory.id
-
-  rule {
-    object_ownership = "BucketOwnerEnforced"
   }
 }
 
@@ -185,9 +160,27 @@ resource "aws_iam_role_policy" "lambda_ssm_openrouter_key" {
   })
 }
 
-resource "aws_iam_role_policy_attachment" "lambda_s3" {
-  policy_arn = "arn:aws:iam::aws:policy/AmazonS3FullAccess"
-  role       = aws_iam_role.lambda_role.name
+# Allow the Lambda to use the knowledge bucket, and no other bucket
+resource "aws_iam_role_policy" "lambda_knowledge" {
+  name = "${local.name_prefix}-knowledge-bucket"
+  role = aws_iam_role.lambda_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Resource = "arn:aws:s3:::${local.knowledge_bucket}/*"
+      },
+      {
+        # Without it, S3 answers "access denied" instead of "not found" for a file that doesn't exist
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = "arn:aws:s3:::${local.knowledge_bucket}"
+      },
+    ]
+  })
 }
 
 # No other website may show our page inside its own, to trick visitors into clicking things on it (clickjacking).

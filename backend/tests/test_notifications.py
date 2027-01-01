@@ -4,10 +4,13 @@ Telegram is replaced by a fake that records what *would* have been sent.
 """
 
 import json
+import uuid
 
+import psycopg
 import pytest
 from openai.types.chat import ChatCompletionMessageFunctionToolCall, ChatCompletionToolMessageParam
 
+import database
 import knowledge
 import tools
 
@@ -226,31 +229,52 @@ def test_bad_tool_arguments_return_an_error_instead_of_crashing(arguments, teleg
     assert telegram == []
 
 
-# --- Notification counter in S3 mode (what production uses), with moto ------------------
+# --- Notification counters in PostgreSQL (what production uses) ------------------------
 
 
-def test_notification_limits_are_stored_in_s3_in_production(telegram, any_domain_accepts_mail, settings):
-    import boto3
-    from moto import mock_aws
+def test_notification_limits_are_kept_in_the_database(telegram, any_domain_accepts_mail, chats, settings):
+    session, other = str(uuid.uuid4()), str(uuid.uuid4())
 
-    with mock_aws():
-        s3 = boto3.client("s3", region_name="eu-north-1")
-        s3.create_bucket(Bucket="twin-memory-test", CreateBucketConfiguration={"LocationConstraint": "eu-north-1"})
-        settings.s3_bucket = "twin-memory-test"
-        settings.database_url_param = "/twin/test/database_url"  # required with S3; never read here
-        settings.use_s3 = True
+    for i in range(tools.MAX_NOTIFICATIONS_PER_SESSION):
+        assert tools.record_unknown_question(session, f"question {i}")["status"] == "success"
+    assert tools.record_unknown_question(session, "one too many")["status"] == "error"
+    assert tools.record_user_details(session, email="recruiter@company.com")["status"] == "success"
+    assert tools.record_unknown_question(other, "a new visitor")["status"] == "success"
 
-        for i in range(tools.MAX_NOTIFICATIONS_PER_SESSION):
-            assert tools.record_unknown_question("session-1", f"question {i}")["status"] == "success"
-        assert tools.record_unknown_question("session-1", "one too many")["status"] == "error"
-        assert tools.record_user_details("session-1", email="recruiter@company.com")["status"] == "success"
+    rows = chats.execute("SELECT conversation_id::text, kind, sent FROM notifications").fetchall()
+    assert set(rows) == {(session, "questions", 3), (session, "contacts", 1), (other, "questions", 1)}
+    assert not settings.memory_dir.exists()  # no files any more
 
-        def stored(kind):
-            body = s3.get_object(Bucket="twin-memory-test", Key=f"limits/{kind}/session-1.json")["Body"]
-            return json.loads(body.read())
 
-        assert stored("questions") == {"count": tools.MAX_NOTIFICATIONS_PER_SESSION}
-        assert stored("contacts") == {"count": 1}
+def test_a_question_is_not_sent_when_the_database_is_down(telegram, settings, capsys):
+    settings.database_url = "postgresql://twin:very-secret@127.0.0.1:1/twin"  # nothing listens on port 1
+
+    # Without the counter nobody knows how many were sent, so nothing is sent: but the twin keeps talking
+    [message] = tools.handle_tool_calls(
+        [fake_tool_call("record_unknown_question", json.dumps({"question": "What was your first car?"}))],
+        str(uuid.uuid4()),
+    )
+
+    assert result_of(message)["status"] == "error"
+    assert telegram == []
+    log = capsys.readouterr().out
+    assert "DATABASE PROBLEM" in log
+    assert "very-secret" not in log
+
+
+def test_a_sent_question_counts_as_sent_when_only_the_counting_fails(telegram, chats, monkeypatch, capsys):
+    def fail(*args):
+        raise psycopg.OperationalError("connection to server at secret-host failed")
+
+    monkeypatch.setattr(database, "add_notification", fail)
+
+    result = tools.record_unknown_question(str(uuid.uuid4()), "What was your first car?")
+
+    assert result == {"status": "success"}  # it is on Ezz's phone: saying "error" would be wrong
+    assert knowledge.is_pending("What was your first car?")
+    log = capsys.readouterr().out
+    assert "DATABASE PROBLEM" in log
+    assert "secret-host" not in log
 
 
 def test_custom_tool_call_returns_an_error_instead_of_crashing(telegram):

@@ -394,7 +394,7 @@ async def root() -> dict[str, object]:
 @app.get("/health")
 async def health_check() -> dict[str, object]:
     settings = get_settings()
-    return {"status": "healthy", "use_s3": settings.use_s3, "ai_model": settings.openrouter_model}
+    return {"status": "healthy", "ai_model": settings.openrouter_model}
 
 
 @app.post("/chat", response_model=ChatResponse)

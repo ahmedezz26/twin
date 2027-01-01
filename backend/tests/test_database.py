@@ -86,6 +86,18 @@ def test_chats_not_used_for_30_days_are_deleted_with_their_messages(chats):
     assert {str(row[0]) for row in chats.execute("SELECT conversation_id FROM messages")} == {recent, new}
 
 
+def test_notification_counters_not_used_for_30_days_are_deleted(chats):
+    old, recent = new_id(), new_id()
+    database.add_notification(old, "questions")
+    database.add_notification(recent, "questions")
+    chats.execute("UPDATE notifications SET updated_at = now() - interval '30 days' WHERE conversation_id = %s", [old])
+
+    database.save_exchange(new_id(), "Q", "A")  # every answer cleans up
+
+    assert database.count_notifications(old, "questions") == 0
+    assert database.count_notifications(recent, "questions") == 1
+
+
 def test_an_old_chat_that_is_continued_is_kept(chats):
     chat = new_id()
     database.save_exchange(chat, "Do you know Python?", "Yes, every day.")
