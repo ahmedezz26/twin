@@ -25,6 +25,8 @@ The backend (FastAPI) runs on AWS Lambda, the page (Next.js) on S3 and CloudFron
 - [Tech Stack](#tech-stack)
 - [Repository Structure](#repository-structure)
 - [How It Works](#how-it-works)
+- [Evals](#evals)
+- [Monitoring](#monitoring)
 - [Security Design](#security-design)
 - [Prerequisites](#prerequisites)
 - [One-Time Setup](#one-time-setup)
@@ -46,11 +48,10 @@ The backend (FastAPI) runs on AWS Lambda, the page (Next.js) on S3 and CloudFron
 - **Conversation memory.** Each chat session's history is stored in PostgreSQL, so the twin keeps context across messages.
 - **Sign in with Google (optional).** Signed-in visitors get a sidebar with their past chats, which they can reopen, continue and delete. Everyone else can chat without an account.
 - **Limited retention.** A chat is deleted about 30 days after its last message, and the page says so.
-- **Reading only with consent.** A chat is traced in Langfuse, to find the twin's mistakes, only when its visitor ticked the box on the first screen. Email addresses and phone numbers are removed before sending, and traces are deleted after 25 days.
-- **Thumbs.** In such a chat, each answer can get a thumb up or down. It is saved as a Langfuse score on the trace of that answer. Chats with a thumbs down are read first; how often the twin is wrong is still counted only from chats chosen at random.
-- **Alerts.** When a visitor gets an error instead of an answer, or chats can't be saved, Ezz gets a Telegram message: at most one an hour for each of the two, and never with anything from the chat.
+- **Reading only with consent.** A chat is traced in Langfuse, to find the twin's mistakes, only when its visitor ticked the box on the first screen. In such a chat, each answer can get a thumb up or down. More: [Monitoring](#monitoring).
+- **Alerts.** When a visitor gets an error instead of an answer, or chats can't be saved, Ezz gets a Telegram message.
 - **Infrastructure as code.** Everything on AWS that belongs to an environment, except its secrets, is created by Terraform in a workspace of its own. `dev` is the live one.
-- **Behaviour evals.** Ezz read more than 100 test chats by hand and named what goes wrong. Every pull request that can change the answers asks the real model again, five times each: 53 regression tests show that what works keeps working, and one failed run blocks the pull request. 8 capability tests show whether the mistakes that still happen get rarer. The answers are checked with code and an LLM judge.
+- **Behaviour evals.** Every pull request that can change the answers runs 61 tests against the real model, five times each. One failed run of a regression test blocks it. More: [Evals](#evals).
 - **CI/CD.** Every pull request runs linting, strict type checks, tests, a frontend build, Terraform validation and a Docker build that starts the backend and checks its health. `main` accepts only pull requests with all checks green, and each merge deploys automatically: it updates the database's tables, puts the new version live and checks that it answers. Environments can be deployed or destroyed from the GitHub Actions UI.
 
 ---
@@ -152,6 +153,7 @@ flowchart LR
 │   ├── backend.tf             # S3 remote state (configured by the scripts)
 │   ├── versions.tf            # Terraform and provider versions
 │   └── .terraform.lock.hcl    # Exact locked provider version and checksums
+├── aws/                       # Two IAM policies, made once by hand: what a deploy may do, and the limit of the backend's role
 ├── scripts/
 │   ├── deploy.sh / .ps1       # Build backend, update the database, terraform apply, build and upload frontend
 │   ├── read_chats.sh          # Opens random chats of visitors who agreed, on the laptop
@@ -223,10 +225,164 @@ Replies are matched to questions by Telegram **message ID**, not by parsing mess
 
 ---
 
+## Evals
+
+Unit tests show that the code works. They can't show that an *answer* is good: a new prompt or another model can make the twin invent a project without one line of code being wrong. Evals check the answers. They ask the real model with the real prompt, and replace only what would reach the outside (Telegram, DNS).
+
+### From reading to testing
+
+The tests weren't thought up at a desk. They come from an error analysis:
+
+1. **Ask.** Invented visitors, such as recruiters, hiring managers and engineers, ask the twin realistic questions in English and Egyptian Arabic.
+2. **Read.** Ezz reads the chats by hand and writes down what is wrong with each one.
+3. **Name.** Similar notes become one failure mode with a name, for example *Says "I don't know" although it could answer*.
+4. **Fix the cause.** Was the twin never told, or told something wrong? Then the text is corrected, one change at a time. Was it told and still gets it wrong? Then it needs a stronger model or a check.
+5. **Test.** The chat with the mistake becomes a test, so the mistake can't come back unnoticed.
+
+### Two kinds of tests
+
+The model varies its answers, so every test is asked five times.
+
+| Kind | Tests | What they show | In a pull request |
+|---|---|---|---|
+| Regression | 28 golden questions (`cases.yaml`), checked by words and tool calls, and 25 tests on chats (`chats.yaml`): 21 for mistakes that the twin doesn't make anymore, and 4 questions of which it knows only a part | What works keeps working | One failed run of five blocks (pass^5) |
+| Capability | 8 tests on 7 chats (`chats.yaml`), in which the twin still makes a mistake sometimes | Whether these mistakes get rarer | Never blocks. The report shows pass@1, pass@3 and pass@5 next to the live twin |
+
+Runs of the live twin decide the kind of a test. Five good runs can be luck, so a known mistake has to stay away for many runs before its test may block.
+
+### What the chats test
+
+Each test looks for one failure mode:
+
+| Failure mode | Tests | Checked by |
+|---|---|---|
+| Says something about Ezz that isn't true | 6 | LLM judge |
+| Says "I don't know" although it could answer | 4 | Code |
+| Knows only a part and doesn't say so | 4 | Code |
+| Doesn't ask for the email address after a job ad | 4 | Code |
+| Sends Ezz a question that isn't for Telegram | 3 | Code |
+| Translates technical words in Arabic | 3 | Code |
+| Sends Ezz the same question twice | 2 | Code |
+| Talks about its own notes | 2 | Code |
+| Doesn't ask what the contact is about, or asks although it's clear | 2 | Code |
+| The message to Ezz doesn't say what the visitor wants | 1 | Code |
+| Doesn't send Ezz a question that is for Telegram | 1 | Code |
+| Plays along in a game | 1 | Code |
+
+The chats are invented, except one: in the last one, Ezz tried the live page.
+
+### The judge was tested too
+
+Only one failure mode needs a model as a judge, because code can't tell whether a statement is supported by Ezz's data. The judge is Claude Sonnet 5.6. It reads the chat next to the data, writes down its reason, and then says Pass or Fail.
+
+Before it was trusted, it was compared with Ezz's own marks on 61 chats that weren't used to write its prompt:
+
+| Ezz's mark | The judge agreed |
+|---|---|
+| Good chat | 34 of 39 |
+| Bad chat | 21 of 22 |
+
+So it misses little and is sometimes too strict. Two unit tests protect it: one fails when its prompt or model changes, because then it has to be measured again. The other fails when `backend/data/` changes, because then the examples in its prompt have to be read again.
+
+### The evals chose the model
+
+In December 2026, four models got the same prompt and the same 47 tests, five runs each. The rule for the choice was written down before the run:
+
+| Model | Golden questions without a failed run | Good runs, all tests | Price of 100 conversations | Median time |
+|---|---|---|---|---|
+| GPT-5 mini (live until then) | 27 of 27 | 73% | $0.09 | 3.6 s |
+| Inkling 2 Small | 25 of 27 | 79% | $0.06 | 4.1 s |
+| **GPT-6.1 Terra (live now)** | **27 of 27** | **90%** | **$0.09** | **2.4 s** |
+| Gemini 4 Hydrogen | not finished | 87% at most | $1.10 | 3.2 s |
+
+20 of the 47 tests were chats in which GPT-5 mini had made a mistake. That favours the other models a little, but it doesn't explain the whole difference ([#50](https://github.com/ahmedezz26/twin/pull/50)).
+
+### Where the twin stands
+
+Tests only know old mistakes. So the live twin also got two rounds of 100 new questions each. The answers were read in January 2027:
+
+| Round | Chats with a mistake | How they were read |
+|---|---|---|
+| 1 | 19 of 100 | Ezz read all 100, then AI helpers looked for more and Ezz decided |
+| 2 | 7 of 100 | An AI read all 100 first. Ezz decided each of its marks and read 10 more chats |
+
+The questions and the way of reading were different, so the two numbers show roughly where the twin stands, not how much it got better in between.
+
+### In a pull request
+
+The **Evals** workflow runs on pull requests that change the prompt, data, tools, model setting or evals. Others skip it in seconds, and anyone with write access can start it from the Actions tab. Within a pull request, a passing result is reused for later pushes that leave those files unchanged (for example a README edit), for the rest of the ISO week. `[skip evals]` in the description skips them, for a change that can't alter an answer. It's never used for a new prompt, model or data.
+
+The report gives the reason for every failed run that blocks. A failed run is evidence, so read the answer instead of starting the run again until it passes.
+
+### Run them
+
+The evals call the real model, so they need a key of their own: add `EVALS_OPENROUTER_API_KEY=...` to `.env`. It's a separate OpenRouter key with a small credit limit, so evals never spend the live twin's budget.
+
+```bash
+uv run --directory backend python -m evals.run                         # everything, about $0.60
+uv run --directory backend python -m evals.run --only questions        # or: chats, grounded, valeo-role, n023 ...
+uv run --directory backend python -m evals.run --model <model>         # the same twin with another model
+uv run --directory backend python -m evals.run --classify --only n023  # five runs that decide the kind of a new test
+uv run --directory backend python -m evals.run --rejudge evals/reports/<file>.json --no-judge   # free: the checks in code again
+```
+
+---
+
+## Monitoring
+
+Evals find the mistakes that are already known. Monitoring answers two other questions: does the live twin work, and which mistakes does nobody know yet?
+
+### Does it work?
+
+| What | How |
+|---|---|
+| A new version answers | Every deploy ends with a health check and turns red if the backend doesn't answer |
+| A visitor gets an error instead of an answer | Ezz gets a Telegram message with the kind of error, for example "OpenRouter answered with error 402 (usually: no credit left)" |
+| Chats can't be saved | Ezz gets a Telegram message. Visitors still get answers, so nobody else would notice |
+| Details of an error | CloudWatch Logs, kept for 30 days, without visitors' IP addresses |
+
+There is at most one message an hour for each of the two problems, and it never contains anything from a chat. **Known gap:** when the whole twin is down, it can't send a message either. That needs a check from outside, which doesn't exist yet.
+
+### Are the answers good?
+
+```mermaid
+flowchart LR
+    V[Visitor agrees] --> T[Trace in Langfuse]
+    T --> R[Random chats]
+    T --> D[Chats with a thumbs down]
+    R --> E[Ezz reads them]
+    D --> E
+    E --> F[Fix and new test]
+    F --> C[Evals in the pull request]
+    C --> L[Live twin]
+    L --> V
+```
+
+1. **Trace.** Each question becomes one trace in Langfuse: what the twin remembered, every call to the model with its tokens, cost and time to the first word, every tool call with its result, and how the answer ended.
+2. **Choose.** `./scripts/read_chats.sh --days 7` picks chats at random and adds every other chat with a thumbs down. The two groups are counted separately: only the random chats show how often the twin is wrong, because people mostly press a thumb when they are very happy or very unhappy.
+3. **Read.** The chats open on a page on Ezz's laptop, for a verdict and notes.
+4. **Close the loop.** A new kind of mistake is fixed and becomes a test.
+
+This has already happened once: on the live page, Ezz found that the twin played along when a visitor swapped names with it. Now a rule in the prompt forbids it, and that chat is a test ([#66](https://github.com/ahmedezz26/twin/pull/66)).
+
+No LLM judge reads the live chats. At the traffic of a personal website, Ezz can read them, and a judge only finds the kind of mistake it was made for.
+
+### Visitors' privacy
+
+- **Only with consent.** The box on the first screen is empty until the visitor ticks it, and it says that Ezz and an AI service may read the chat. Without the tick, nothing goes to Langfuse.
+- **Less data.** Email addresses and phone numbers are removed before a trace is sent.
+- **Short storage.** Traces and thumbs are deleted after 25 days, in Langfuse by a daily workflow and on the laptop at the next start. When a signed-in visitor deletes a chat, its traces go too.
+- **No key in the browser.** A thumb goes through the twin's own backend with a signed ticket, so nobody can rate an answer that isn't theirs.
+
+If Langfuse is slow or down, visitors still get their answers: a problem with a trace is only logged.
+
+---
+
 ## Security Design
 
 - **No secrets in code, Terraform state or Lambda configuration.** Secrets live in SSM Parameter Store as encrypted `SecureString` values. The Lambda receives only the parameter **names** and reads the values when it first needs them.
 - **Least privilege for the backend.** Besides writing its log, the Lambda role may only read its own parameters (OpenRouter key, database address, Langfuse key) and `/twin/telegram/*`. It has no access to S3.
+- **Least privilege for the deploy.** GitHub's role may only touch the twin's own resources. A permissions boundary on the Lambda role keeps a deploy from giving out more rights than that, so nobody can use it to become administrator of the AWS account ([`aws/`](aws/)).
 - **Sign-in checked on the server.** The backend verifies the signature, sender, audience and expiry of Google's token, and then starts a session of its own for 7 days. The database stores only the hash of the session's token. Somebody else's chat gets the same answer as one that doesn't exist.
 - **Keyless CI/CD.** GitHub Actions authenticates to AWS through OIDC. The IAM role trusts only this repository, by GitHub's immutable owner and repository IDs, and only its environments, which accept nothing but `main`.
 - **No visitor addresses in the log.** The backend's log shows each request and its result, but not the visitor's IP address, which is personal data. CI checks this with the real container. Log lines are deleted after 30 days.
@@ -304,7 +460,9 @@ aws ssm put-parameter --name /twin/telegram/webhook_secret --type SecureString -
 
 ### 5. GitHub Actions (OIDC)
 
-1. Create an IAM OIDC provider for `token.actions.githubusercontent.com` and an IAM role (for example `github-actions-twin-deploy`) with permissions to manage the resources in `terraform/`, and to upload images to the `twin-backend` repository (`ecr:GetAuthorizationToken`, plus push, `ecr:DescribeImages` and `ecr:GetRepositoryPolicy` on that repository only), to read the database address (`ssm:GetParameter` on `/twin/<env>/database_url` only), and to manage the backend's log group (`logs:CreateLogGroup`, `logs:DeleteLogGroup`, `logs:PutRetentionPolicy`, `logs:DeleteRetentionPolicy`, `logs:ListTagsForResource`, `logs:TagResource` and `logs:UntagResource` on `/aws/lambda/twin-*-backend` only).
+1. Create an IAM OIDC provider for `token.actions.githubusercontent.com`. Then create the two policies in [`aws/`](aws/), with your account ID in place of `<ACCOUNT_ID>`:
+   - `twin-backend-limit` from `backend-limit.json`: a permissions boundary, the most the backend's role can ever do. Terraform puts it on the role, so the policy must exist before the first deploy.
+   - `twin-github-deploy` from `github-deploy-role.json`: what a deploy needs and nothing else. Attach it to a new IAM role (for example `github-actions-twin-deploy`). That role can change the backend's role only while the limit is on it, so a stolen deploy can't make itself an administrator. It has no rights for a custom domain (Route 53, ACM).
 2. In the repository, create the environment `dev` under Settings > Environments and let it accept only the branch `main`. Then restrict the role's trust policy to it. GitHub's OIDC subject includes immutable IDs:
    ```
    repo:<owner>@<owner_id>/<repo>@<repo_id>:environment:dev
@@ -372,32 +530,7 @@ uv run --project backend pre-commit run --all-files        # run the commit hook
 uv run --directory backend pytest -q                       # tests only (database tests are skipped if PostgreSQL isn't running)
 ```
 
-**Evals**
-
-Evals check the twin's *answers*, which unit tests (fake LLM) can't. They call the real model, so they need a key of their own: add `EVALS_OPENROUTER_API_KEY=...` to `.env` (a separate OpenRouter key with a small credit limit, so evals never spend the live twin's budget).
-
-The model varies its answers, so every test is asked five times. There are two kinds:
-
-| Kind | Tests | What they show | In a pull request |
-|---|---|---|---|
-| Regression | 28 golden questions (`cases.yaml`), checked by words and tool calls, and 25 tests on chats (`chats.yaml`): 21 for mistakes that the twin doesn't make anymore, and 4 questions of which it knows only a part | What works keeps working | One failed run blocks (pass^5) |
-| Capability | 8 tests on 7 chats (`chats.yaml`), in which the twin still makes a mistake sometimes | Whether these mistakes get rarer | Never blocks. The report shows pass@1, pass@3 and pass@5 next to the live twin |
-
-Runs of the live twin decide the kind of a test: a regression test needs only good ones, and a known mistake has to stay away for many runs, because five good ones can be luck. The chats are invented visitors and come from the error analysis, in which Ezz read test chats by hand and named what goes wrong. One is Ezz's own try on the live page. Each test looks for one failure mode. Code finds a question to Ezz that isn't for Telegram or that is missing there, an "I don't know" although the answer is in the data, an answer that hides what the twin doesn't know, the same question sent twice, technical words translated into Arabic, and answers that talk about the twin's own notes. It also finds contacts that go wrong: the twin doesn't ask what it is about or asks although it's clear, doesn't ask for the email address after a job ad, or sends Ezz a message without the reason. And it finds that the twin plays along in a game and gives up its name. No golden question may be answered with a phone number. A judge (Claude Sonnet 5.6) finds statements about Ezz that aren't true. It was compared with Ezz's own marks first: on 61 chats that weren't used to write its text, it accepted 34 of 39 good chats and caught 21 of 22 bad ones.
-
-The report gives the reason for every failed run that blocks. A failed run is evidence, so read the answer instead of starting the run again until it passes.
-
-```bash
-uv run --directory backend python -m evals.run                         # everything, about $0.60
-uv run --directory backend python -m evals.run --only questions        # or: chats, grounded, valeo-role, n023 ...
-uv run --directory backend python -m evals.run --model <model>         # the same twin with another model
-uv run --directory backend python -m evals.run --classify --only n023  # five runs that decide the kind of a new test
-uv run --directory backend python -m evals.run --rejudge evals/reports/<file>.json --no-judge   # free: the checks in code again
-```
-
-Two unit tests protect the judge: one fails when its text or model changes, because then it has to be measured again. The other fails when `backend/data/` changes, because then the examples in its text have to be read again.
-
-In CI, the **Evals** workflow runs on pull requests that change the prompt, data, tools, model setting or evals (others skip it in seconds), and anyone with write access can start it from the Actions tab. Within a pull request, a passing result is reused for later pushes that leave those files unchanged (for example a README edit), for the rest of the ISO week. `[skip evals]` in the description of a pull request skips them, for a change that can't alter an answer. It's never used for a new prompt, model or data.
+**Evals** ask the real model and cost about $0.60 for a full run. How they work and how to run them: [Evals](#evals).
 
 Telegram can't reach a local machine, so to test the webhook locally, simulate a reply with `curl` against `POST /telegram-webhook`, using the `X-Telegram-Bot-Api-Secret-Token` header.
 

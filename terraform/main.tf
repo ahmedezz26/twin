@@ -114,6 +114,10 @@ resource "aws_iam_role" "lambda_role" {
   name = "${local.name_prefix}-lambda-role"
   tags = local.common_tags
 
+  # The most this role can ever do, whatever is attached to it. The policy is made by hand (aws/backend-limit.json):
+  # GitHub's deploy role may only change this role while the limit is on it, and it can't change the limit itself.
+  permissions_boundary = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/twin-backend-limit"
+
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [

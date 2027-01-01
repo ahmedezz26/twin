@@ -1,0 +1,23 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "WriteItsLog",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"],
+      "Resource": "arn:aws:logs:eu-north-1:<ACCOUNT_ID>:*"
+    },
+    {
+      "Sid": "ReadItsSecrets",
+      "Effect": "Allow",
+      "Action": "ssm:GetParameter",
+      "Resource": "arn:aws:ssm:eu-north-1:<ACCOUNT_ID>:parameter/twin/*"
+    },
+    {
+      "Sid": "DecryptThem",
+      "Effect": "Allow",
+      "Action": "kms:Decrypt",
+      "Resource": "arn:aws:kms:eu-north-1:<ACCOUNT_ID>:key/*"
+    }
+  ]
+}
