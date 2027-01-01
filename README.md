@@ -297,6 +297,17 @@ In December 2026, four models got the same prompt and the same 47 tests, five ru
 
 20 of the 47 tests were chats in which GPT-5 mini had made a mistake. That favours the other models a little, but it doesn't explain the whole difference ([#50](https://github.com/ahmedezz26/twin/pull/50)).
 
+### Where the twin stands
+
+Tests only know old mistakes. So before the tests were trusted, the live twin got two rounds of 100 new questions each, read in January 2027:
+
+| Round | Chats with a mistake | How they were read |
+|---|---|---|
+| 1 | 19 of 100 | Ezz read all 100, then AI helpers looked for more and Ezz decided |
+| 2 | 7 of 100 | An AI read all 100 first. Ezz decided each of its marks and read 10 more chats |
+
+The questions and the way of reading were different, so the two numbers show roughly where the twin stands, not how much it got better in between.
+
 ### In a pull request
 
 The **Evals** workflow runs on pull requests that change the prompt, data, tools, model setting or evals. Others skip it in seconds, and anyone with write access can start it from the Actions tab. Within a pull request, a passing result is reused for later pushes that leave those files unchanged (for example a README edit), for the rest of the ISO week. `[skip evals]` in the description skips them, for a change that can't alter an answer. It's never used for a new prompt, model or data.
