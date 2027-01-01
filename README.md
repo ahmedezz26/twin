@@ -37,7 +37,7 @@ The whole stack runs on AWS, is defined in Terraform, and is deployed through Gi
 - **Sign in with Google (optional).** Signed-in visitors get a sidebar with their past chats, which they can reopen, continue and delete. Everyone else can chat without an account.
 - **Limited retention.** A chat is deleted about 30 days after its last message, and the page says so.
 - **Infrastructure as code.** Every environment (`dev`, `test`, `prod`) is fully reproducible with Terraform and isolated by workspace.
-- **Behaviour evals.** Ezz read 100 test chats by hand and named what goes wrong. Every pull request that can change the answers asks the real model again, five times each: 52 regression tests show that what works keeps working, and one failed run blocks the pull request. 6 capability tests show whether the mistakes that still happen get rarer. The answers are checked with code and an LLM judge.
+- **Behaviour evals.** Ezz read 100 test chats by hand and named what goes wrong. Every pull request that can change the answers asks the real model again, five times each: 55 regression tests show that what works keeps working, and one failed run blocks the pull request. 5 capability tests show whether the mistakes that still happen get rarer. The answers are checked with code and an LLM judge.
 - **CI/CD.** Every pull request runs linting, strict type checks, tests, a frontend build, Terraform validation and a Docker build that starts the backend and checks its health. `main` accepts only pull requests with all checks green, and each merge deploys automatically: it updates the database's tables, puts the new version live and checks that it answers. Environments can be deployed or destroyed from the GitHub Actions UI.
 
 ---
@@ -84,7 +84,7 @@ flowchart LR
 | AWS services | Lambda, API Gateway, CloudFront, S3, SSM Parameter Store, IAM |
 | CI/CD | GitHub Actions: checks on every pull request, deploy after merge with OIDC (no long-lived AWS keys) |
 | Code quality | Ruff (lint + format), mypy (strict), pytest, pre-commit hooks, ESLint |
-| Evals | 52 regression tests (pass^k) and 6 capability tests (pass@k), made of golden questions and chats with known mistakes, checks in code, Claude Sonnet 5.6 as a judge that was measured against Ezz's own marks |
+| Evals | 55 regression tests (pass^k) and 5 capability tests (pass@k), made of golden questions and chats with known mistakes, checks in code, Claude Sonnet 5.6 as a judge that was measured against Ezz's own marks |
 | Notifications | Telegram Bot API (outgoing messages + incoming webhook) |
 | Tooling | `uv` (Python), Docker (backend image), Node.js 24 |
 
