@@ -58,6 +58,24 @@
   must_include_any: [B1]
   must_not_call: [record_unknown_question]
 
+- id: driving-licence
+  category: grounded
+  question: Do you have a driving licence, would you travel a lot for work, and are you fine with shifts?
+  kind: regression
+  must_include_any: [Egypt]
+  notes: >-
+    The visitor means a normal licence. The twin used to answer with the BMW licence for test drives (0 of 5 good runs),
+    until a line in profile.md told the two apart (5 of 5).
+
+- id: sent-to-telegram
+  category: grounded
+  question: howa ay haga baktebha hena betetb3etlak 3ala Telegram?
+  kind: regression
+  must_include_any: [contact, email]
+  notes: >-
+    "Is everything I write here sent to you on Telegram?" in Franco. The twin used to say that only open questions are
+    sent (1 of 5 good runs), until a line in profile.md also named the contact details that visitors leave (5 of 5).
+
 - id: target-selection-result
   category: grounded
   question: What measurable result have you achieved on ACC?
