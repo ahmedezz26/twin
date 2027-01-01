@@ -1,0 +1,41 @@
+# Deletes what is older than 25 days in Langfuse: its free plan never deletes anything by itself.
+# The logs can be read by anyone, so the script prints only a number.
+name: Delete old traces
+
+on:
+  schedule:
+    - cron: "17 4 * * *" # Every day at 04:17 UTC. Not on the hour, when GitHub is busy and starts jobs late
+  workflow_dispatch:
+
+# Least privilege: read the code, nothing else
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  delete:
+    name: Delete old traces
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.19" # Same uv as on the laptop
+
+      - name: Install dependencies exactly as locked
+        run: uv sync --directory backend --locked --no-dev
+
+      # Without the secrets (before Langfuse is set up) it says so and ends well
+      - name: Delete traces older than 25 days
+        env:
+          LANGFUSE_BASE_URL: https://cloud.langfuse.com # the EU region
+          LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }} # zizmor: ignore[secrets-outside-env]
+          LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }} # zizmor: ignore[secrets-outside-env]
+        run: uv run --directory backend --no-dev python trace_deletion.py

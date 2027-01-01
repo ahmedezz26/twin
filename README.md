@@ -105,6 +105,7 @@ flowchart LR
 │   ├── database.py            # Conversations in PostgreSQL (local development for now): all the SQL
 │   ├── migrations/            # Alembic migrations that create the database tables
 │   ├── tracing.py             # Optional: records every step of an answer in Langfuse (off without its keys)
+│   ├── trace_deletion.py      # Deletes old traces, and those of a deleted chat
 │   ├── ssm_secrets.py         # Reads secrets from .env locally or SSM Parameter Store on Lambda
 │   ├── status_messages.py     # Playful "working on it" lines shown while an answer streams
 │   ├── Dockerfile             # Backend image, the same on a laptop, in CI and on Lambda (uv, multi-stage, non-root)
@@ -441,6 +442,7 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | Rotate the OpenRouter key | `aws ssm put-parameter --name /twin/dev/openrouter_api_key --type SecureString --value ... --overwrite`. New Lambda instances pick it up without a redeploy. |
 | Change model or reasoning effort | Edit `terraform/terraform.tfvars` in a pull request. The evals run on it automatically; merging it deploys the change. |
 | Monitor spending | OpenRouter dashboard, per API key. |
+| Delete old traces in Langfuse | Automatic: the **Delete old traces** workflow runs once a day and deletes what is older than 25 days. It needs the repository secrets `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`, and does nothing without them. GitHub switches scheduled workflows off after 60 days without activity in the repository: turn it on again in the Actions tab. |
 | View logs | CloudWatch Logs group `/aws/lambda/twin-<env>-backend`. |
 
 ---
