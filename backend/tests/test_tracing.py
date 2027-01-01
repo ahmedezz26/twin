@@ -352,7 +352,9 @@ def test_contact_details_never_leave_in_any_step(client, llm, telegram, traces):
     steps = traces()
     sent = str([step.attributes for step in steps])
     assert "lena" not in sent
-    assert "234" not in sent
+    # Long enough that the random chat id or a time can't contain it by chance: "234" alone failed about once in 100 runs
+    assert "23456" not in sent
+    assert "234-567" not in sent
     first = next(step for step in steps if step.name == "answer-question")
     assert first["input"] == "Write to [email address] or call [phone number]"
     assert by_name(steps, "record_user_details")["input"] == {
