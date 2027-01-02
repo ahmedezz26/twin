@@ -28,7 +28,7 @@ cd "$(dirname "$0")/../terraform"
 
 # Get AWS Account ID and Region for backend configuration
 AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-AWS_REGION=${DEFAULT_AWS_REGION:-eu-north-1}
+export AWS_REGION=${DEFAULT_AWS_REGION:-eu-north-1}  # exported: terraform and aws use it too
 
 # Initialize terraform with S3 backend
 echo "🔧 Initializing Terraform with S3 backend..."

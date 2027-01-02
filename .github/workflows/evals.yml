@@ -1,4 +1,4 @@
-# Evals: 26 golden questions and 32 tests on chats for the real model, five runs each.
+# Evals: the golden questions and the tests on chats for the real model, five runs each.
 # They cost money (about $0.50 a full run), so a PR runs them only when it can change the twin's answers:
 # the prompt, the data, the tools, the model setting, or the evals themselves. Anyone with write access
 # can also start them by hand (Actions tab → Evals → Run workflow).
