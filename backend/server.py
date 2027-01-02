@@ -485,7 +485,7 @@ async def telegram_webhook(
         question = save_reply(reply_to["message_id"], answer)
         if question is None:
             send_telegram(
-                "⚠️ I couldn't match this to a pending question. Reply directly to a 🚨 message.",
+                "⚠️ I couldn't match this to a pending question. Reply directly to a 🚨 message from the last 30 days.",
                 reply_to_message_id=message.get("message_id"),
             )
             return {"ok": True}

@@ -22,7 +22,8 @@ from ssm_secrets import get_secret
 MAX_TITLE_LENGTH = 60
 # The sidebar shows the newest ones; the others stay saved until CHAT_LIFETIME is over
 MAX_LISTED_CONVERSATIONS = 100
-# A chat is deleted this long after its last message, for visitors and signed-in users alike
+# A chat is deleted this long after its last message, for visitors and signed-in users alike. A question to Ahmed that
+# is still open after this time goes too: it comes from a visitor's chat
 CHAT_LIFETIME = timedelta(days=30)
 
 
@@ -157,6 +158,7 @@ def save_exchange(
         # Everyone's old chats, with their messages. Last, so an old chat that is continued right now stays
         connection.execute("DELETE FROM conversations WHERE updated_at <= now() - %s", [CHAT_LIFETIME])
         connection.execute("DELETE FROM notifications WHERE updated_at <= now() - %s", [CHAT_LIFETIME])
+        connection.execute("DELETE FROM open_questions WHERE asked_at <= now() - %s", [CHAT_LIFETIME])
 
 
 def _delete_stopped(connection: psycopg.Connection[tuple[Any, ...]], conversation_id: str, question: str) -> None:

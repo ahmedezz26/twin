@@ -78,7 +78,7 @@ flowchart LR
 | API Gateway (REST API) | Public API with throttling (`/chat/stream`, `/feedback`, `/session`, `/conversations`, `/health`, `/telegram-webhook`); passes answers on piece by piece | Per environment, managed by Terraform |
 | Lambda (Docker image) | FastAPI backend: prompt building, LLM calls, tools, webhook. [Lambda Web Adapter](https://github.com/aws/aws-lambda-web-adapter) turns Lambda events into web requests | Per environment, managed by Terraform |
 | ECR repository | The backend's Docker images | Created once by hand; **survives destroy**. Keeps the newest 10 images |
-| PostgreSQL (Neon) | Conversations, sign-in sessions, questions sent to Ezz and the answers, how many Telegram messages each chat has sent, and the time of the last alerts. A chat is deleted 30 days after its last message, the next time any chat is saved | Project created once by hand, tables by the migrations; **survives destroy** |
+| PostgreSQL (Neon) | Conversations, sign-in sessions, questions sent to Ezz and the answers, how many Telegram messages each chat has sent, and the time of the last alerts. A chat is deleted 30 days after its last message, and a question that Ezz never answered 30 days after it was sent, the next time any chat is saved | Project created once by hand, tables by the migrations; **survives destroy** |
 | SSM Parameter Store | OpenRouter API key, database address, Langfuse's secret key, Telegram bot token, webhook secret and chat ID | Created once by hand; **survives destroy** |
 | S3 state bucket | Terraform remote state with S3-native locking | Created once by hand; **survives destroy** |
 | Langfuse Cloud (EU) | Traces and thumbs of the chats whose visitors agreed | Project created once by hand; optional |
