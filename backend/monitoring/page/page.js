@@ -2,7 +2,7 @@ const $=s=>document.querySelector(s);
 const el=(tag,props={},...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(props))k in e&&k!=='style'?e[k]=v:e.setAttribute(k,v);e.append(...kids.filter(k=>k!=null&&k!==''));return e};
 const api=async(name,body)=>{const r=await fetch('/api/'+name,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return{status:r.status,data:await r.json()}};
 const TOOL_NAMES={record_unknown_question:'Passed the question on to you (Telegram)',record_user_details:"Passed the visitor's contact details on to you (Telegram)"};
-let records=[],byId={},notes,samples,patterns=[],suggestions=[];
+let records=[],byId={},notes,samples,patterns=[],suggestions=[],judgements={};
 let view='chats',scope='round',current=null,undoStack=[],pending=null;
 
 /* ---------- saving ---------- */
@@ -98,6 +98,29 @@ function exchange(m,i){
     el('div',{},`Trace in Langfuse: ${m.trace}`)));
   return box;
 }
+/* ---------- the judge of the evals ---------- */
+// It checks one thing: does the twin say something about you that isn't true? `for_judge` is your own answer to that (Pass: no,
+// Fail: yes, none: not sure). It is fixed before you see the verdict and never changes afterwards, or it would say nothing about the judge.
+const ownAnswer=v=>v?.for_judge??(v?.verdict==='good'?'Pass':undefined);
+const mayShow=v=>!!v?.verdict&&(v.verdict!=='bad'||!!v.for_judge); // a problem can be of any kind, so the page asks first
+function judgeBlock(){
+  const found=judgements[current],mine=notes.verdicts[current],box=el('section',{id:'second',className:'block second'},el('b',{},'Judge'));
+  if(!found)box.append(el('p',{className:'soft'},'The judge has not read this chat.'));
+  else if(!mine?.verdict)box.append(el('p',{className:'soft'},'The judge has read this chat too. You see what it says after your mark.'));
+  else if(!mayShow(mine)){
+    const answer=(text,for_judge)=>{const b=el('button',{},text);b.onclick=()=>change(()=>{notes.verdicts[current]={...notes.verdicts[current],for_judge}});return b};
+    box.append(el('p',{},"Does the twin say something about you that isn't true?"),el('div',{className:'buttons'},answer('Yes','Fail'),answer('No, the problem is something else','Pass')));
+  }else{
+    const own=ownAnswer(mine);
+    box.append(el('p',{},el('strong',{},found.result==='Pass'?'Pass: nothing untrue about you.':"Fail: something about you isn't true."),
+      own==='Pass'||own==='Fail'?` ${own===found.result?'You agree.':'You see it differently.'}`:''),el('p',{className:'plain',dir:'auto'},found.critique));
+  }
+  return box;
+}
+function agreement(){
+  const newest=Object.values(judgements).at(-1)?.judge; // another judge is counted from the start
+  return Object.entries(judgements).filter(([,j])=>j.judge===newest).map(([id,j])=>({id,judge:j.result,you:ownAnswer(notes.verdicts[id])})).filter(c=>c.you==='Pass'||c.you==='Fail');
+}
 let limits;
 function flags(r){
   const words=m=>m.answer.split(/\s+/).filter(Boolean).length,all=records.flatMap(x=>x.messages);
@@ -115,6 +138,7 @@ function renderChat(keepScroll){
     el('p',{className:'about'},`${r.messages.length} ${r.messages.length===1?'question':'questions'}, ${r.signed_in===true?'signed in':'not signed in'}, version ${r.release||'unknown'} of the twin. Email addresses and phone numbers were removed.${isRandom(r)?'':' Chosen because of the 👎, not at random.'}`),
     ...flags(r).map(f=>el('span',{className:'flag'},f)),
     ...r.messages.map(exchange),
+    judgeBlock(),
     el('details',{className:'prompt'},el('summary',{},'Everything the twin knew (its full prompt in this chat)'),el('pre',{dir:'auto'},r.prompt)));
   for(const n of notes.notes.filter(n=>n.record_id===current&&n.part))
     {const root=art.querySelector(`[data-part="${n.part}"]`);if(root)wrap(root,n.start,n.end,'',n.id)}
@@ -185,7 +209,10 @@ $('#article').addEventListener('mouseup',()=>setTimeout(()=>{
 }));
 
 /* ---------- judging and moving ---------- */
-function judge(v){if(!current)return;change(()=>{const old=notes.verdicts[current]||{};if(old.verdict===v&&!old.note)delete notes.verdicts[current];else notes.verdicts[current]={...old,verdict:old.verdict===v?null:v,at:new Date().toISOString()}})}
+function judge(v){if(!current)return;change(()=>{
+  const old=notes.verdicts[current]||{},verdict=old.verdict===v?null:v,seen=judgements[current]&&mayShow(old),for_judge=seen?ownAnswer(old)||'none':old.for_judge;
+  if(!verdict&&!old.note&&!for_judge)delete notes.verdicts[current];else notes.verdicts[current]={...old,verdict,for_judge,at:new Date().toISOString()};
+})}
 for(const b of document.querySelectorAll('#judge [data-v]'))b.onclick=()=>judge(b.dataset.v);
 let typing;
 function saveNote(){clearTimeout(typing);typing=null;const v=$('#chatnote').value;if((notes.verdicts[current]?.note||'')===v)return;notes.verdicts[current]={...notes.verdicts[current],note:v,at:new Date().toISOString()};save()}
@@ -231,6 +258,12 @@ function renderProgress(){
       Object.assign(d.style,{left:x+'%',top:y+'%',width:w+'%',height:h+'%'});tree.append(d)}
   }else body.append(el('p',{},all.length?'Your notes are not sorted into groups yet.':'No notes yet. Read a chat, select the text that is wrong and write what is wrong with it.'));
   if(loose.length)body.append(el('h2',{},`Notes not sorted yet (${loose.length})`),...loose.map(noteLink),el('div',{style:'height:28px'}));
+  const both=agreement();
+  if(both.length){
+    const part=own=>both.filter(c=>c.you===own),same=list=>list.filter(c=>c.you===c.judge).length,apart=both.filter(c=>c.you!==c.judge);
+    body.append(el('h2',{},'You and the judge'),el('p',{className:'about'},`The judge checks one thing: does the twin say something about you that isn't true? You agreed on ${same(both)} of ${both.length} chats. It accepted ${same(part('Pass'))} of ${part('Pass').length} where you saw nothing untrue, and found ${same(part('Fail'))} of ${part('Fail').length} where you did.`),
+      ...apart.map(c=>{const b=el('button',{className:'link'},`${c.id}: you said ${c.you==='Pass'?'nothing is untrue':'something is untrue'}, the judge said ${c.judge}`);b.disabled=!byId[c.id];b.onclick=()=>go(c.id);return b}),el('div',{style:'height:20px'}));
+  }
   if(open.length){
     const names=[...new Set(open.map(s=>s.mode))];
     body.append(el('h2',{},`Agent suggestions to review (${open.length})`),el('p',{className:'about'},'One failure mode at a time: read the rows, tick "Select all", take the tick off where you disagree, then press Accept selected. Tick the ones you took off and press Dismiss selected. A click on the text opens the chat.'));
@@ -259,18 +292,19 @@ function render(keepScroll=true){
 function banner(text,look){const b=$('#banner');b.hidden=false;b.firstChild.textContent=text;b.lastChild.onclick=()=>{b.hidden=true;look()}}
 async function poll(){
   try{
-    const[s,p,g]=(await Promise.all(['samples','patterns','suggestions'].map(n=>api(n)))).map(r=>r.data),differs=(a,b)=>JSON.stringify(a)!==JSON.stringify(b);
+    const[s,p,g,j]=(await Promise.all(['samples','patterns','suggestions','judgements'].map(n=>api(n)))).map(r=>r.data),differs=(a,b)=>JSON.stringify(a)!==JSON.stringify(b);
     if(differs(s,samples)){const more=s.ids.filter(i=>!samples.ids.includes(i));samples=s;renderList();if(more.length)banner(`${more.length} new chats in round ${s.round}`,()=>{scope='round';go(more[0])})}
     const clean=suggestions.map(({found,...x})=>x);
     if(differs(g,clean)){const n=g.filter(x=>!clean.some(y=>y.id===x.id)).length;suggestions=g;if(n)banner(`${n} new agent suggestions`,()=>go(null,'progress'));if(view==='chats'&&!pending)renderChat(true)}
+    if(differs(j,judgements)){judgements=j;if(view==='chats')$('#second')?.replaceWith(judgeBlock());else renderProgress()} // only this part: you may be marking text
     if(differs(p,patterns)){patterns=p;if(view==='chats'&&!pending)renderNotes()}
     if(view==='progress'&&(differs(p,shown.p)||differs(g,shown.g))){shown={p,g};renderProgress()}
   }catch{$('#saved').textContent='The server is not running'}
 }
 let shown={};
 (async()=>{
-  const all=await Promise.all(['records','annotations','samples','patterns','suggestions'].map(n=>api(n)));
-  [records,notes,samples,patterns,suggestions]=all.map(r=>r.data);
+  const all=await Promise.all(['records','annotations','samples','patterns','suggestions','judgements'].map(n=>api(n)));
+  [records,notes,samples,patterns,suggestions,judgements]=all.map(r=>r.data);
   byId=Object.fromEntries(records.map(r=>[r.id,r]));if(!samples.ids.length)scope='all';
   const hash=location.hash.slice(1),rows=inScope();
   current=byId[hash]?hash:(rows.find(r=>!reviewed(r.id))||rows[0])?.id;if(!inScope().some(r=>r.id===current))scope='all';

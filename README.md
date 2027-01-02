@@ -126,7 +126,7 @@ flowchart LR
 │   ├── trace_deletion.py      # Deletes old traces, and those of a deleted chat
 │   ├── thumbs.py              # A visitor's thumb up or down on an answer, saved in Langfuse
 │   ├── langfuse_api.py        # The requests to Langfuse that we make ourselves: find and delete traces, scores
-│   ├── monitoring/            # Reading real chats on the laptop: random choice, download, page for notes
+│   ├── monitoring/            # Reading real chats on the laptop: random choice, download, page for notes, the judge's second opinion
 │   ├── ssm_secrets.py         # Reads secrets from .env locally or SSM Parameter Store on Lambda
 │   ├── status_messages.py     # Playful "working on it" lines shown while an answer streams
 │   ├── Dockerfile             # Backend image, the same on a laptop, in CI and on Lambda (uv, multi-stage, non-root)
@@ -378,12 +378,12 @@ flowchart LR
 
 1. **Trace.** Each question becomes one trace in Langfuse: what the twin remembered, every call to the model with its tokens, cost and time to the first word, every tool call with its result, and how the answer ended.
 2. **Choose.** `./scripts/read_chats.sh --days 7` picks chats at random and adds every other chat with a thumbs down. The two groups are counted separately: only the random chats show how often the twin is wrong, because people mostly press a thumb when they are very happy or very unhappy.
-3. **Read.** The chats open on a page on Ezz's laptop, for a verdict and notes.
+3. **Read.** The chats open on a page on Ezz's laptop, for a verdict and notes. The judge of the evals reads them too, in the background. The page shows what it says only after Ezz's own mark, so it can't influence the mark.
 4. **Close the loop.** A new kind of mistake is fixed and becomes a test.
 
 This has already happened once: on the live page, Ezz found that the twin played along when a visitor swapped names with it. Now a rule in the prompt forbids it, and that chat is a test ([#66](https://github.com/ahmedezz26/twin/pull/66)).
 
-No LLM judge reads the live chats. At the traffic of a personal website, Ezz can read them, and a judge only finds the kind of mistake it was made for.
+The judge is a second pair of eyes, not a replacement: it only finds the kind of mistake it was made for. The page also counts how often the two agree, which shows over time how good the judge is on live chats. It runs only when Ezz reads, and no alarm depends on it yet.
 
 ### How the limits were chosen
 
@@ -391,7 +391,7 @@ No LLM judge reads the live chats. At the traffic of a personal website, Ezz can
 |---|---|---|
 | Alert messages | One an hour for each problem | One outage would otherwise send a message for every visitor |
 | Age of a trace | 25 days | On Langfuse's free plan, the API finds nothing older than 30 days. That leaves 5 days to notice that the daily deletion has stopped |
-| Alarm of a judge on live chats (**planned, not running**) | 25% of the chats failed by the judge | It means that about 15% are really bad, see below |
+| Alarm of the judge on live chats (**planned, not running**) | 25% of the chats failed by the judge | It means that about 15% are really bad, see below |
 
 The alarm is for the day when there are too many chats to read. Its limit was chosen before any live chat was judged, because a limit that is chosen afterwards only confirms what is already there:
 
@@ -653,7 +653,7 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | Change model or reasoning effort | Edit `terraform/terraform.tfvars` in a pull request. The evals run on it automatically; merging it deploys the change. |
 | Monitor spending | OpenRouter dashboard, per API key. |
 | Delete old traces in Langfuse | Automatic: the **Delete old traces** workflow runs once a day and deletes what is older than 25 days, thumbs included. It needs the repository secrets `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`, and does nothing without them. GitHub switches scheduled workflows off after 60 days without activity in the repository: turn it on again in the Actions tab. |
-| Read real chats | `./scripts/read_chats.sh --days 7` on the laptop. It picks random chats of visitors who agreed, adds the others with a thumbs down, and opens them on a page for notes. The keys of the live Langfuse project belong into `.env.langfuse` (`LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL=https://cloud.langfuse.com`), not into `.env`. The chats are saved in `../twin-live-chats`, outside the repository; what is gone from Langfuse is removed there at the next start. |
+| Read real chats | `./scripts/read_chats.sh --days 7` on the laptop. It picks random chats of visitors who agreed, adds the others with a thumbs down, and opens them on a page for notes. The judge of the evals reads them as well, for about one cent each, with the key `EVALS_OPENROUTER_API_KEY` from `.env`; `--no-judge` leaves it out. The keys of the live Langfuse project belong into `.env.langfuse` (`LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL=https://cloud.langfuse.com`), not into `.env`. The chats are saved in `../twin-live-chats`, outside the repository; what is gone from Langfuse is removed there at the next start. |
 | View logs | CloudWatch Logs group `/aws/lambda/twin-<env>-backend`. Lines are deleted after 30 days. |
 
 ---

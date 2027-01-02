@@ -9,17 +9,23 @@ import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from openai import APIConnectionError, OpenAI
 from pydantic import SecretStr
 
 import config
-from monitoring import chats, page, read
+from evals import judge
+from monitoring import chats, page, read, second_opinion
 from monitoring.folder import Folder
+from tests.conftest import FakeLLM
+from tests.test_evals_judge import verdict
 from tests.test_telegram import FakeResponse
 
-PROMPT = "You are the twin."
+# The judge gets only the part between these two headings
+PROMPT = "You are the twin.\n\n## Basics\n\nI work at Acme.\n\n# How Ezz talks\n\nShort."
 
 
 def steps(chat, number, question, days_ago=0.0, answer="At Acme.", tool=None, **other):
@@ -237,6 +243,7 @@ def test_only_this_user_may_open_the_folder(folder):
 def job(langfuse, tmp_path, monkeypatch):
     """Runs the job without opening a browser; `typed` is what the reader types"""
     monkeypatch.setattr(read, "show", lambda server: server.server_close())
+    monkeypatch.setattr(second_opinion, "client", lambda: None)  # never the real key from .env
 
     def run(*arguments, typed=(), keyboard=None):
         answers = iter(typed)
@@ -342,6 +349,101 @@ def test_without_keys_it_explains_what_is_missing(settings, tmp_path):
 def test_chats_are_never_saved_inside_the_repository(langfuse):
     with pytest.raises(SystemExit, match="outside the repository"):
         read.main(["--folder", str(config.REPO_DIR / "chats")])
+
+
+# --- The judge -----------------------------------------------------------------------
+
+
+def waiting_chat(number, prompt=PROMPT, **other):
+    message = {"question": f"Question {number}?", "answer": f"Answer {number}.", "trace": f"t{number}", "steps": []}
+    return {"session": f"s{number}", "started": "2031-01-02T10:00:00Z", "prompt": prompt, "messages": [message]} | other
+
+
+def read_by(folder, *answers):
+    llm = FakeLLM(*answers)
+    second_opinion.read(folder, cast(OpenAI, llm))
+    return llm
+
+
+def test_the_judge_reads_each_chat_next_to_what_the_twin_knew_then(folder):
+    folder.add([waiting_chat(1), waiting_chat(2, PROMPT.replace("Acme", "Newer Inc."))])
+
+    llm = read_by(folder, verdict("Pass", "Fine."), verdict("Fail", "Not in the data."))
+
+    texts = [call["messages"][0]["content"][0]["text"] for call in llm.calls]
+    assert "I work at Acme." in texts[0]
+    assert "I work at Newer Inc." in texts[1]
+    assert "2031-01-02" in texts[0]
+    assert "Visitor: Question 1?\nTwin: Answer 1." in llm.calls[0]["messages"][1]["content"]
+    assert folder.load("judgements") == {
+        "c001": {"result": "Pass", "critique": "Fine.", "judge": judge.version()},
+        "c002": {"result": "Fail", "critique": "Not in the data.", "judge": judge.version()},
+    }
+
+
+def test_the_judge_reads_no_chat_twice(folder):
+    folder.add([waiting_chat(1)])
+    read_by(folder, verdict("Pass"))
+    folder.add([waiting_chat(2)])
+
+    llm = read_by(folder, verdict("Fail"))
+
+    assert len(llm.calls) == 1
+    assert list(folder.load("judgements")) == ["c001", "c002"]
+
+
+def test_a_chat_that_the_judge_cannot_read_does_not_stop_it(folder, capsys):
+    folder.add([waiting_chat(1, prompt=""), waiting_chat(2), waiting_chat(3)])
+
+    read_by(folder, verdict("Maybe", "A private word"), verdict("Pass"))
+
+    assert list(folder.load("judgements")) == ["c003"]
+    printed = capsys.readouterr().out
+    assert "c001" in printed
+    assert "c002" in printed
+    assert "private" not in printed
+
+
+def test_without_credit_or_network_it_stops_and_tries_again_next_time(folder, capsys):
+    folder.add([waiting_chat(1), waiting_chat(2)])
+
+    llm = read_by(folder, APIConnectionError(request=cast(Any, None)))
+
+    assert len(llm.calls) == 1  # not once for each chat
+    assert "next start" in capsys.readouterr().out
+    read_by(folder, verdict("Pass"), verdict("Pass"))
+    assert len(folder.load("judgements")) == 2
+
+
+def test_the_judges_words_about_a_chat_go_with_the_chat(folder):
+    folder.add([waiting_chat(1), waiting_chat(2)])
+    read_by(folder, verdict("Fail", "Secret 1"), verdict("Pass", "Secret 2"))
+
+    folder.remove_missing({"s2": {"t2": 0.0}})
+
+    judgements = folder.load("judgements")
+    assert (judgements["c001"]["result"], judgements["c001"]["critique"]) == ("Fail", "")  # still counts
+    assert judgements["c002"]["critique"] == "Secret 2"
+
+
+def test_the_judge_starts_with_the_page(langfuse, job, monkeypatch, capsys):
+    started = []
+    monkeypatch.setattr(second_opinion, "client", lambda: "the client")
+    monkeypatch.setattr(second_opinion, "start", lambda folder, llm: started.append(llm))
+    langfuse.steps = steps("chat", 1, "Hi") + steps("chat2", 1, "Hi")
+
+    job(typed=["2"])
+    assert started == ["the client"]
+    assert "The judge reads 2 chats" in capsys.readouterr().out
+
+    job("--no-judge")
+    assert len(started) == 1
+
+
+def test_without_its_key_the_page_works_without_the_judge(langfuse, job, capsys):
+    langfuse.steps = steps("chat", 1, "Hi")
+    assert len(job(typed=["1"]).load("records")) == 1
+    assert "EVALS_OPENROUTER_API_KEY" in capsys.readouterr().out
 
 
 # --- The page ------------------------------------------------------------------------

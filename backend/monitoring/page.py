@@ -9,7 +9,7 @@ from typing import Any
 from monitoring.folder import Folder
 
 FILES = {"/": ("index.html", "text/html"), "/page.js": ("page.js", "text/javascript")}
-READABLE = ("records", "samples", "annotations", "suggestions", "patterns")
+READABLE = ("records", "samples", "annotations", "suggestions", "patterns", "judgements")
 
 # What visitors wrote is shown here, so the page runs nothing but its own script and loads nothing from elsewhere
 POLICY = (
