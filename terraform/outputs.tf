@@ -17,8 +17,3 @@ output "lambda_function_name" {
   description = "Name of the Lambda function"
   value       = aws_lambda_function.backend.function_name
 }
-
-output "custom_domain_url" {
-  description = "Root URL of the production site"
-  value       = var.use_custom_domain ? "https://${var.root_domain}" : ""
-}

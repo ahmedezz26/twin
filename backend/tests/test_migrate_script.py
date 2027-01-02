@@ -97,7 +97,7 @@ def test_a_failure_on_github_shows_no_details(migrate, empty_database):
 def test_the_deploy_migrates_before_the_new_code_goes_live():
     script = (REPO_DIR / "scripts/deploy.sh").read_text()
     steps = [
-        re.search(p, script, re.MULTILINE) for p in (r"^IMAGE_URI=", r"^\./scripts/migrate\.sh ", r'^"\$\{TF_APPLY')
+        re.search(p, script, re.MULTILINE) for p in (r"^IMAGE_URI=", r"^\./scripts/migrate\.sh ", r"^terraform apply ")
     ]
 
     assert all(steps), "a step is missing: update the patterns in this test"

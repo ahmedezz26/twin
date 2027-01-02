@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-ENVIRONMENT=${1:-dev}          # dev | test | prod
+ENVIRONMENT=${1:-dev}          # dev | test
 PROJECT_NAME=${2:-twin}
 
 # Without this key Terraform removes the monitoring from the backend, and nothing else would tell you
@@ -41,19 +41,11 @@ else
   terraform workspace select "$ENVIRONMENT"
 fi
 
-# Use prod.tfvars for production environment
-if [ "$ENVIRONMENT" = "prod" ]; then
-  TF_APPLY_CMD=(terraform apply -var-file=prod.tfvars -var="project_name=$PROJECT_NAME" -var="environment=$ENVIRONMENT" -var="image_uri=$IMAGE_URI" -var="release=$RELEASE" -auto-approve)
-else
-  TF_APPLY_CMD=(terraform apply -var="project_name=$PROJECT_NAME" -var="environment=$ENVIRONMENT" -var="image_uri=$IMAGE_URI" -var="release=$RELEASE" -auto-approve)
-fi
-
 echo "🎯 Applying Terraform..."
-"${TF_APPLY_CMD[@]}"
+terraform apply -var="project_name=$PROJECT_NAME" -var="environment=$ENVIRONMENT" -var="image_uri=$IMAGE_URI" -var="release=$RELEASE" -auto-approve
 
 API_URL=$(terraform output -raw api_url)
 FRONTEND_BUCKET=$(terraform output -raw s3_frontend_bucket)
-CUSTOM_URL=$(terraform output -raw custom_domain_url 2>/dev/null || true)
 
 # 4. Build + deploy frontend
 cd ../frontend
@@ -70,7 +62,4 @@ cd ..
 # 5. Final messages
 echo -e "\n✅ Deployment complete!"
 echo "🌐 CloudFront URL : $(terraform -chdir=terraform output -raw cloudfront_url)"
-if [ -n "$CUSTOM_URL" ]; then
-  echo "🔗 Custom domain  : $CUSTOM_URL"
-fi
 echo "📡 API Gateway    : $API_URL"

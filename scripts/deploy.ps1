@@ -1,5 +1,5 @@
 param(
-    [string]$Environment = "dev",   # dev | test | prod
+    [string]$Environment = "dev",   # dev | test
     [string]$ProjectName = "twin"
 )
 $ErrorActionPreference = "Stop"
@@ -52,15 +52,10 @@ if (-not (terraform workspace list | Select-String $Environment)) {
     terraform workspace select $Environment
 }
 
-if ($Environment -eq "prod") {
-    terraform apply -var-file="prod.tfvars" -var="project_name=$ProjectName" -var="environment=$Environment" -var="image_uri=$ImageUri" -auto-approve
-} else {
-    terraform apply -var="project_name=$ProjectName" -var="environment=$Environment" -var="image_uri=$ImageUri" -auto-approve
-}
+terraform apply -var="project_name=$ProjectName" -var="environment=$Environment" -var="image_uri=$ImageUri" -auto-approve
 
 $ApiUrl        = terraform output -raw api_url
 $FrontendBucket = terraform output -raw s3_frontend_bucket
-try { $CustomUrl = terraform output -raw custom_domain_url } catch { $CustomUrl = "" }
 
 # 4. Build + deploy frontend
 Set-Location ..\frontend
@@ -78,8 +73,5 @@ Set-Location ..
 $CfUrl = terraform -chdir=terraform output -raw cloudfront_url
 Write-Host "Deployment complete!" -ForegroundColor Green
 Write-Host "CloudFront URL : $CfUrl" -ForegroundColor Cyan
-if ($CustomUrl) {
-    Write-Host "Custom domain  : $CustomUrl" -ForegroundColor Cyan
-}
 Write-Host "API Gateway    : $ApiUrl" -ForegroundColor Cyan
 

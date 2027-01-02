@@ -6,7 +6,7 @@ if [ $# -eq 0 ]; then
     echo "❌ Error: Environment parameter is required"
     echo "Usage: $0 <environment>"
     echo "Example: $0 dev"
-    echo "Available environments: dev, test, prod"
+    echo "Available environments: dev, test"
     exit 1
 fi
 
@@ -14,9 +14,9 @@ ENVIRONMENT=$1
 PROJECT_NAME=${2:-twin}
 
 case "$ENVIRONMENT" in
-    dev | test | prod) ;;
+    dev | test) ;;
     *)
-        echo "❌ Error: Unknown environment '$ENVIRONMENT' (dev, test or prod)"
+        echo "❌ Error: Unknown environment '$ENVIRONMENT' (dev or test)"
         exit 1
         ;;
 esac
@@ -91,11 +91,7 @@ fi
 echo "🔥 Running terraform destroy..."
 
 # -auto-approve: the question was asked above. Terraform asks for image_uri even to destroy; its value is not used.
-if [ "$ENVIRONMENT" = "prod" ] && [ -f "prod.tfvars" ]; then
-    terraform destroy -var-file=prod.tfvars -var="project_name=$PROJECT_NAME" -var="environment=$ENVIRONMENT" -var="image_uri=unused" -auto-approve
-else
-    terraform destroy -var="project_name=$PROJECT_NAME" -var="environment=$ENVIRONMENT" -var="image_uri=unused" -auto-approve
-fi
+terraform destroy -var="project_name=$PROJECT_NAME" -var="environment=$ENVIRONMENT" -var="image_uri=unused" -auto-approve
 
 echo "✅ Infrastructure for ${ENVIRONMENT} has been destroyed!"
 echo ""
