@@ -2,6 +2,10 @@
 
 **Try it: [d2sp7b2ynjl1pf.cloudfront.net](https://d2sp7b2ynjl1pf.cloudfront.net)**. No account needed.
 
+<video src="https://github.com/user-attachments/assets/8cccd9a1-883a-48de-ade1-a4856220b7b3" controls width="100%"></video>
+
+*78 seconds, with sound. The answers come from the real twin; the chat and the phone are redrawn.*
+
 This is the digital twin of Ahmed Ezzeldeen (Ezz). Recruiters and other visitors ask it about Ezz's career, skills and projects, in English or Arabic. It answers in Ezz's voice, using only verified information. What it doesn't know, it passes on to Ezz over Telegram, and it **learns** from the reply.
 
 What makes it more than a prompt with a chat window:
