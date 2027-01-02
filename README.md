@@ -678,3 +678,11 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 ## Cost
 
 At the traffic of a personal website, AWS costs next to nothing: one Lambda, an API Gateway, a CloudFront distribution, two small S3 buckets, up to 10 Docker images and a few standard SSM parameters, which have no charge. Neon and Langfuse run on their free plans. The main variable cost is LLM usage through OpenRouter. At GPT-6.1 Terra prices this is a fraction of a cent per answer, and it's capped by the API key's credit limit.
+
+---
+
+## License
+
+The code is free to use under the [MIT license](LICENSE).
+
+The license doesn't cover what is about Ezz as a person: the texts in `backend/data/`, the photo `frontend/public/avatar.png` and the film. To build a twin of your own, replace them with yours.
