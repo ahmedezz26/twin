@@ -8,6 +8,8 @@ mistake is more likely there, but counted separately: together they would make t
 Only chats whose visitors agreed to it on the first screen are in Langfuse. The chats are saved outside the
 repository, which is public, and never printed here. A copy doesn't live longer than the original: what is gone
 from Langfuse, because of its age or because its visitor deleted it, is removed here at the next start.
+
+The judge of the evals reads the same chats in the background (see second_opinion.py). --no-judge leaves it out.
 """
 
 import argparse
@@ -18,7 +20,7 @@ from pathlib import Path
 
 import langfuse_api
 from config import REPO_DIR
-from monitoring import chats
+from monitoring import chats, second_opinion
 from monitoring.folder import Folder
 from monitoring.page import handler_for
 from trace_deletion import MAX_AGE_DAYS, delete_older_than
@@ -65,12 +67,25 @@ def ask_how_many() -> int:
         print("Please type a number.")
 
 
+def start_judge(folder: Folder) -> None:
+    llm = second_opinion.client()
+    if llm is None:
+        print("The judge doesn't read along: EVALS_OPENROUTER_API_KEY isn't set in .env.")
+    elif waiting := len(second_opinion.not_read_yet(folder)):
+        print(
+            f"The judge reads {waiting} chat{'s' * (waiting != 1)} in the background, for about one cent each. "
+            "You see what it says after your own mark."
+        )
+        second_opinion.start(folder, llm)
+
+
 def main(arguments: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Read random chats of visitors who agreed to it")
     parser.add_argument("--days", type=int, default=7, help="how far back to look (default: 7)")
     parser.add_argument("--count", type=int, help="how many chats to download, instead of asking")
     parser.add_argument("--folder", type=Path, default=REPO_DIR.parent / "twin-live-chats", help="where they are saved")
     parser.add_argument("--port", type=int, default=8792)
+    parser.add_argument("--no-judge", action="store_true", help="without the judge, which costs about one cent a chat")
     options = parser.parse_args(arguments)
 
     if not langfuse_api.has_keys():
@@ -103,6 +118,8 @@ def main(arguments: list[str] | None = None) -> None:
         server.server_close()
         print("There is nothing to read.")
         return
+    if not options.no_judge:
+        start_judge(folder)
     show(server)
 
 

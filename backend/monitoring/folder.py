@@ -6,6 +6,7 @@ samples.json      the chats of the last download
 annotations.json  the reader's notes, written by the page
 suggestions.json  optional: passages that an AI service has marked, to accept or to dismiss on the page
 patterns.json     optional: the failure modes that the notes were sorted into
+judgements.json   what the judge of the evals said about each chat
 """
 
 import json
@@ -22,6 +23,7 @@ EMPTY: dict[str, Any] = {
     "annotations": {"version": 0, "notes": [], "verdicts": {}, "decisions": {}},
     "suggestions": [],
     "patterns": [],
+    "judgements": {},
 }
 
 
@@ -58,7 +60,7 @@ class Folder:
     def remove_missing(self, in_langfuse: Mapping[str, Mapping[str, Any]]) -> int:
         """Remove every chat that isn't complete in Langfuse anymore: too old, or deleted by its visitor.
 
-        Quotes from it go too. The reader's own words and verdicts stay.
+        Quotes from it go too, and the judge's reasons, which are full of them. The reader's own words and all verdicts stay.
         """
         records = self.load("records")
         gone = {
@@ -75,5 +77,9 @@ class Folder:
         notes["version"] += 1  # a page that is still open can't write the quotes back
         self.save("annotations", notes)
         self.save("suggestions", [s for s in self.load("suggestions") if s["record_id"] not in gone])
+        judgements = self.load("judgements")
+        for chat in gone & judgements.keys():
+            judgements[chat]["critique"] = ""
+        self.save("judgements", judgements)
         self.save("records", [chat for chat in records if chat["id"] not in gone])
         return len(gone)
