@@ -159,7 +159,7 @@ flowchart LR
 │   ├── read_chats.sh          # Opens random chats of visitors who agreed, on the laptop
 │   ├── migrate.sh             # Bring an environment's database to the newest version of its tables (used by deploy.sh)
 │   ├── push_image.sh          # Build the backend image and upload it to ECR (used by deploy.sh)
-│   ├── destroy.sh / .ps1      # Empty the page bucket and terraform destroy
+│   ├── destroy.sh / .ps1      # Show what will be deleted, ask, then empty the page bucket and terraform destroy
 │   ├── dev.sh                 # Local development: backend in Docker + frontend dev server
 │   └── set_telegram_webhook.sh# Point the Telegram bot at an environment's API
 ├── compose.yaml               # Local backend and PostgreSQL containers: ports, .env, data, healthchecks, watch
@@ -650,7 +650,7 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | Task | How |
 |---|---|
 | Hear about problems | Automatic: a Telegram message when a visitor gets an error instead of an answer, or when chats can't be saved, at most one an hour for each. When the whole twin is down, it can't send one either. |
-| Destroy an environment | The **Destroy Environment** workflow (requires typing the environment name), or `./scripts/destroy.sh dev`, which starts **without asking**. The database, the SSM secrets and the Docker images are kept. |
+| Destroy an environment | The **Destroy Environment** workflow (requires typing the environment name), or `./scripts/destroy.sh dev`, which shows what will be deleted and asks for the name too. The database, the SSM secrets and the Docker images are kept. |
 | Correct or remove a learned answer | Change or delete its row in the table `learned_answers`, for example in Neon's SQL editor. Changes take effect within 60 seconds. |
 | Rotate the OpenRouter key | `aws ssm put-parameter --name /twin/dev/openrouter_api_key --type SecureString --value ... --overwrite`. New Lambda instances pick it up without a redeploy. |
 | Change model or reasoning effort | Edit `terraform/terraform.tfvars` in a pull request. The evals run on it automatically; merging it deploys the change. |
