@@ -165,7 +165,6 @@ flowchart LR
 ├── .env.example               # Settings for local development: copy to .env
 ├── .pre-commit-config.yaml    # Local hooks: Ruff and mypy on commit, pytest on push
 └── .github/
-    ├── dependabot.yml         # Weekly updates for the pinned actions and Docker images
     └── workflows/
         ├── ci.yml             # Checks on every pull request (required to merge)
         ├── evals.yml          # Evals on PRs that can change the answers, and on demand
@@ -421,7 +420,7 @@ If Langfuse is slow or down, visitors still get their answers: a problem with a 
 - **Sign-in checked on the server.** The backend verifies the signature, sender, audience and expiry of Google's token, and then starts a session of its own for 7 days. The database stores only the hash of the session's token. Somebody else's chat gets the same answer as one that doesn't exist.
 - **Keyless CI/CD.** GitHub Actions authenticates to AWS through OIDC. The IAM role trusts only this repository, by GitHub's immutable owner and repository IDs, and only its environments, which accept nothing but `main`.
 - **No visitor addresses in the log.** The backend's log shows each request and its result, but not the visitor's IP address, which is personal data. CI checks this with the real container. Log lines are deleted after 30 days.
-- **Hardened workflows.** Actions are pinned to full commit SHAs and updated by Dependabot after a 7-day cooldown. Each job gets only the permissions it needs (CI has no AWS access at all), and workflow inputs reach shell scripts only through environment variables, never through `${{ }}` template expansion.
+- **Hardened workflows.** Actions are pinned to full commit SHAs, so nobody can swap a version unnoticed. Updates are made by hand. Each job gets only the permissions it needs (CI has no AWS access at all), and workflow inputs reach shell scripts only through environment variables, never through `${{ }}` template expansion.
 - **Webhook authentication.** `/telegram-webhook` requires Telegram's secret-token header (compared in constant time) and accepts messages only from Ezz's own chat ID.
 - **Abuse protection.** API Gateway throttling, a per-conversation notification limit, email format and domain checks, length limits on visitor text, and plain-text Telegram messages (no formatting injection).
 - **Content Security Policy.** The browser runs only our own code (inline scripts are listed by hash, calculated after every build by `frontend/scripts/add-csp.mjs`) and sends data only to our API and Google's sign-in. No other site may show the page in a frame.

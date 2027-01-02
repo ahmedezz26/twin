@@ -12,7 +12,7 @@ on:
 
 # Least privilege: read the code, nothing else. The OpenRouter key comes from a secret, not a token.
 # Accepted risk (zizmor secrets-outside-env): the key is a repository secret, not an environment secret.
-# Only this repo's reviewed workflows can read it (never fork or Dependabot PRs), and it has a small credit limit.
+# Only this repo's reviewed workflows can read it (never PRs from forks), and it has a small credit limit.
 permissions:
   contents: read
 
@@ -45,7 +45,7 @@ jobs:
         run: |
           if [ "$HAS_KEY" != "true" ]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "Evals skipped: no EVALS_OPENROUTER_API_KEY here (Dependabot and fork PRs get no secrets)." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Evals skipped: no EVALS_OPENROUTER_API_KEY here (PRs from forks get no secrets)." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           if [ "$EVENT" = "workflow_dispatch" ]; then
