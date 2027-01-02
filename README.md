@@ -12,12 +12,6 @@ What makes it more than a prompt with a chat window:
 
 The backend (FastAPI) runs on AWS Lambda, the page (Next.js) on S3 and CloudFront, and the data is in PostgreSQL on Neon. The AWS part is defined in Terraform and deployed by GitHub Actions without any stored AWS keys.
 
----
-
-<video src="https://github.com/user-attachments/assets/0e68bb76-9ed2-4869-aba9-b939ba9e5e80" controls width="100%"></video>
-
-*The video is from October 2026 and shows an earlier design.*
-
 ## Table of Contents
 
 - [Features](#features)
