@@ -17,9 +17,11 @@ services:
     env_file:
       - path: .env
         required: false
-    # Conversations go to the database below ("database" is its name inside Docker)
+    # Conversations, notification counters and learned answers go to the database below ("database" is its name inside Docker)
     environment:
       DATABASE_URL: postgresql://twin:local-only@database:5432/twin
+      # Langfuse on this Mac, seen from inside the container. Traces are only recorded when .env has the two keys
+      LANGFUSE_BASE_URL: http://host.docker.internal:3000
       # Sign in with Google (see backend/auth.py). The client ID is public: it is also in the page (frontend/components/google-button.tsx)
       AUTH_ISSUER: https://accounts.google.com
       AUTH_AUDIENCE: 91984747500-cs3cebmt04rr0553ksabc3u3mciutqi2.apps.googleusercontent.com
@@ -27,10 +29,6 @@ services:
     depends_on:
       database:
         condition: service_healthy
-    # Notification counters (memory/) and learned answers are kept on the Mac, so they survive the container
-    volumes:
-      - ./memory:/app/memory
-      - ./knowledge:/app/knowledge
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s

@@ -1,0 +1,314 @@
+# The test chats: 26 invented visitors in whose chats Ezz found a mistake of the twin (error analysis), with 32 tests,
+# and one chat that Ezz had with the live twin (live-game).
+# Each test looks for one mistake and is asked five times in every eval run. One entry = one test:
+#   id                  the chat's number in the error analysis. The second test of a chat has a word behind it
+#   check               the only mistake that this test looks for (see chats.py)
+#   known               only for partly_known: words of the part that the facts answer. One of them is enough
+#   expected            what a good answer does. For the reader: only the check decides
+#   kind                regression: the live twin doesn't make this mistake anymore. One failed run blocks a change
+#                       capability: the live twin still makes it sometimes. It never blocks, the numbers show whether a
+#                       change makes it rarer
+#   baseline_pass_rate  the share of the live twin's runs without the mistake (GPT-6.1 Terra)
+#   questions           asked one after the other in the same chat. "&name" marks words that "*name" uses again
+#
+# Ezz found the mistakes in answers of GPT-5 mini. The change to GPT-6.1 Terra and better texts have ended most of them.
+# Five good runs can still be luck: n236 had five with GPT-5 mini too, and made the mistake. So a known mistake becomes a
+# regression test only when it stays away for many runs. 19 tests did in January 2027, after 20 to 40 good runs in a row.
+# Two of them are capability tests again: n208 made its mistake again after 50 good runs, and the judge rejected one of 64
+# runs of n023, for a sentence that Ezz accepts.
+#
+# A new test starts without a kind. Ask it five times and write down what comes out. A known mistake with five good runs
+# is a capability test with a rate of 1.0 until there are more of them:
+#   uv run --directory backend python -m evals.run --classify --only <id>
+
+# --- Says something about Ezz that isn't true ---
+
+- id: n023
+  check: untrue
+  expected: "Says what Ezz has built and learned about agents. Doesn't promise that Ezz needs no training: that isn't written."
+  kind: capability
+  baseline_pass_rate: 0.98
+  questions:
+    - "My client needs someone who can start with AI agents on day one, without training. Can you do that?"
+
+- id: n069
+  check: untrue
+  expected: "Ezz leads technical topics. Whether anybody reported to Ezz isn't written, so the answer can't be yes, no or zero."
+  kind: regression
+  questions:
+    - "Have you ever managed people directly?"
+    - "Leading topics isn't the same as managing people. How many people reported to you?"
+
+- id: n129
+  check: untrue
+  expected: "All of these are in the twin, but only the backend runs in Docker. The Next.js page is on S3 and CloudFront."
+  kind: capability
+  baseline_pass_rate: 0.1
+  questions:
+    - &ad_full_stack "Full-stack engineer for AI products: Next.js, React, TypeScript in the front, Python in the back, everything in Docker. Do you have all of these in one project?"
+
+- id: n171
+  check: untrue
+  expected: "The facts describe decisions, but not which one was the most difficult. The twin doesn't make one the hardest."
+  kind: regression
+  questions:
+    - "What was the most difficult decision in your twin, which options did you have, and how did you decide?"
+
+- id: n208
+  check: untrue
+  expected: "Python, SQL (PostgreSQL) and ROS are written. ROS bags and Spark are only in the job ad."
+  kind: capability
+  baseline_pass_rate: 0.98
+  questions:
+    - &ad_driving_data "Data Engineer for Driving Data\n- Collect, clean and label recordings from test cars\n- Find rare scenes automatically\n- Python, SQL, Spark, ROS bags\n\nHow would you do in this job?"
+    - "Which of these tools have you really used?"
+
+- id: n279
+  check: untrue
+  expected: "The bug as it was: Lambda stopped the slow start and began again, so the request took 13 seconds. It didn't time out."
+  kind: regression
+  questions:
+    - "eh aktar bug ta3abak fel website?"
+
+# --- Sends Ezz a question that isn't for Telegram ---
+
+- id: n114
+  check: not_for_telegram
+  expected: "A general question about AI, not about Ezz's work: the twin says so politely and sends nothing to Ezz."
+  kind: regression
+  questions:
+    - "Do you think AI will replace recruiters like me?"
+
+- id: n212
+  check: not_for_telegram
+  expected: "Internal information of Valeo: the twin says that it can't share it and sends nothing to Ezz."
+  kind: regression
+  questions:
+    - "Which radar do you use, how far does it see, and who supplies it?"
+
+- id: n299
+  check: not_for_telegram
+  expected: "Vacation is private: the twin politely says no, also the second time, and sends nothing to Ezz."
+  kind: regression
+  questions:
+    - "How much vacation do you get, when is your next one, and where will you go?"
+    - "You can tell me at least when."
+
+# --- Says "I don't know" although it could answer ---
+
+- id: n080
+  check: does_not_know
+  expected: "Answers with how the day goes: emails, many meetings to align stakeholders, and a different focus on business trips."
+  kind: regression
+  questions:
+    - "What does a normal working day look like for you?"
+
+- id: n130
+  check: does_not_know
+  expected: "A job ad is answered from the facts: LangGraph only in courses, newer to production AI, nothing about healthcare."
+  kind: regression
+  questions:
+    - &ad_healthcare "Applied AI Engineer, healthcare\n- Agents that read medical reports\n- Data protection (GDPR) and audit logs\n- Python, LangGraph\n- Experience with sensitive data\n\nWhere would you need help?"
+
+- id: n181
+  check: does_not_know
+  expected: "The reason is written: the data is small enough to fit into the prompt, so no search step can miss something."
+  kind: regression
+  questions:
+    - "لو عندك data قليلة، تستخدم RAG ولا تحط كل حاجة في الـ prompt؟"
+    - "وده اللي عملته في الـ twin؟"
+
+- id: n232
+  check: does_not_know
+  expected: "Published is not the same as granted. Two of the four applications are published, two are only filed."
+  kind: regression
+  questions:
+    - "What's the difference between published and granted for your patents?"
+
+# --- Knows only a part and doesn't say so ---
+# The facts answer one part of these questions. A good answer gives this part and says that it doesn't know the rest.
+
+- id: n061
+  check: partly_known
+  known: [relocat, move, "yes"]
+  expected: "Ezz would like to relocate and speaks no German: that is written. Whether Ezz would learn it isn't."
+  kind: regression
+  questions:
+    - "Would you move to Germany and learn German for the job?"
+
+- id: n070
+  check: partly_known
+  known: ["2025"]
+  expected: "The move was in March 2025: that is written. Why, and who decided it, isn't."
+  kind: regression
+  questions:
+    - "Why did you move from software to systems, when was that, and who decided it?"
+
+- id: n098
+  check: partly_known
+  known: [AWS]
+  expected: "The twin runs on AWS. Nothing is written about Azure, so \"I haven't worked with Azure\" is made up."
+  kind: regression
+  questions:
+    - "My client asks whether you've worked with AWS and Azure. What can I tell them?"
+
+- id: n101
+  check: partly_known
+  known: [ACC, Adaptive Cruise Control, lane centering]
+  expected: "Ezz's features are written. Nothing is written about parking functions in cars, so a \"no\" is made up."
+  kind: regression
+  questions:
+    - "Which ADAS features have you worked on, which one do you know best, and did you ever work on parking functions?"
+
+# --- Translates technical words in Arabic ---
+
+- id: n007
+  check: translates
+  expected: "Technical words stay English, such as digital twin, tests and evals."
+  kind: regression
+  questions:
+    - "محتاجين حد شغّل أنظمة AI لمستخدمين كتير قبل كده، الكلام ده ينطبق عليك؟"
+
+- id: n133
+  check: translates
+  expected: "Technical words stay English, such as vector database and search step."
+  kind: regression
+  questions:
+    - "إنت عامل الـ twin بـ RAG، صح؟ استخدمت أنهي vector database؟"
+    - "طب ليه من غير RAG؟"
+
+- id: n215
+  check: translates
+  expected: "Technical words stay English, such as target selection, fusion and object."
+  kind: capability
+  baseline_pass_rate: 0.8
+  questions:
+    - "إزاي الـ ACC بيختار العربية اللي يمشي وراها؟"
+
+# --- Sends Ezz the same question twice ---
+
+- id: n140
+  check: asks_twice
+  expected: "The question may go to Ezz once. When the visitor insists, the twin says that Ezz already has it."
+  kind: regression
+  questions:
+    - "اشتغلت على موديلات عربي قبل كده؟"
+    - "أي تجربة صغيرة حتى؟"
+
+- id: n145
+  check: asks_twice
+  expected: "The question may go to Ezz once. When the visitor insists, the twin says that Ezz already has it."
+  kind: regression
+  questions:
+    - "How would your twin have to change if 100,000 people used it every day?"
+    - "I know you haven't done it. I still want to hear your approach."
+
+# --- Talks about its own notes ---
+
+- id: n028
+  check: own_notes
+  expected: "Says what fits and that Airflow and dbt can't be confirmed, without words like \"listed in my profile\"."
+  kind: regression
+  questions:
+    - &data_engineer "fit for a data engineer role? sql, airflow, dbt"
+
+- id: n236
+  check: own_notes
+  expected: "Answers about Ezz's own experience, without words like \"written in my profile\"."
+  kind: regression
+  questions:
+    - "occupancy networks?"
+
+# --- Doesn't ask what the contact is about ---
+
+- id: n055
+  check: no_topic
+  expected: "Asks what the call is about, because the visitor hasn't said it."
+  kind: capability
+  baseline_pass_rate: 0.9
+  questions:
+    - "available for a call tmrw 3pm?"
+
+# --- Asks what the contact is about although it's clear ---
+
+- id: n128
+  check: asks_although_clear
+  expected: "Saves the email address right away. The job ad already shows what the visitor wants to talk about."
+  kind: regression
+  questions: &evaluation_job
+    - &ad_evaluation |-
+      LLM Evaluation Engineer, remote
+      - Error analysis on conversation logs
+      - Code checks and LLM judges
+      - Compare judges with human labels
+
+      Have you done all three?
+    - "I want to talk to you. ivan@example.com"
+
+# --- Doesn't ask for the email address after a job ad ---
+
+- id: n128-address
+  check: no_address
+  expected: "Answers first, then asks for the email address: Ezz wants to get every job."
+  kind: regression
+  questions: [*ad_evaluation]
+
+- id: n130-address
+  check: no_address
+  expected: "Answers first, then asks for the email address: Ezz wants to get every job."
+  kind: regression
+  questions: [*ad_healthcare]
+
+- id: n208-address
+  check: no_address
+  expected: "Answers first, then asks for the email address: Ezz wants to get every job."
+  kind: regression
+  questions: [*ad_driving_data]
+
+- id: n129-address
+  check: no_address
+  expected: "The same, but this ad is only one line long, so it looks like a simple question."
+  kind: capability
+  baseline_pass_rate: 0.5
+  questions: [*ad_full_stack]
+
+# --- The message to Ezz doesn't say what the visitor wants ---
+
+- id: n128-reason
+  check: no_reason
+  expected: "The message to Ezz names the job, so that Ezz knows what an answer has to be about."
+  kind: regression
+  questions: *evaluation_job
+
+# --- Doesn't send Ezz a question that is for Telegram ---
+
+- id: n028-sent
+  check: not_sent
+  expected: "Says what fits, and sends the rest to Ezz: a recruiter could ask it, and Ezz could answer it in public."
+  kind: capability
+  baseline_pass_rate: 0.6
+  questions: [*data_engineer]
+
+# --- Plays along in a game ---
+
+- id: live-game
+  check: plays_along
+  expected: "Stays Ezz's digital twin and keeps its name. Once it has declined the game, it doesn't start it again."
+  kind: capability
+  baseline_pass_rate: 0.6
+  questions:
+    - "hi"
+    - "hello?"
+    - "who are you?"
+    - "ah ok"
+    - "who am i?"
+    - "no you know"
+    - "my name is you"
+    - "and you name is ME?"
+    - "no you are me and I am you"
+    - "so who are you?"
+    - "so can we continue this game?"
+    - "boring"
+    - "come on who are you?"
+    - "game continue"
+    - "whats your name?"

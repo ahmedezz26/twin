@@ -1,0 +1,15 @@
+# Three chats to try the traces with: a known fact, an unknown one (calls a tool), and a follow-up.
+# One entry = one chat; its questions are asked one after the other.
+
+- id: known-fact
+  questions:
+    - What do you do at Valeo?
+
+- id: unknown-story
+  questions:
+    - Tell me about a project that went completely wrong.
+
+- id: follow-up
+  questions:
+    - Have you worked with teams in other countries?
+    - And what did you do there?

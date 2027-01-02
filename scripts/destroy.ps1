@@ -5,9 +5,9 @@ param(
 )
 
 # Validate environment parameter
-if ($Environment -notmatch '^(dev|test|prod)$') {
+if ($Environment -notmatch '^(dev|test)$') {
     Write-Host "Error: Invalid environment '$Environment'" -ForegroundColor Red
-    Write-Host "Available environments: dev, test, prod" -ForegroundColor Yellow
+    Write-Host "Available environments: dev, test" -ForegroundColor Yellow
     exit 1
 }
 
@@ -49,11 +49,23 @@ if ($workspaces -notcontains $Environment) {
 # Select the workspace
 terraform workspace select $Environment
 
-Write-Host "Emptying S3 buckets..." -ForegroundColor Yellow
+# Show what would be gone, and go on only after the environment's name is typed
+Write-Host ""
+Write-Host "This deletes $ProjectName-$Environment from AWS:" -ForegroundColor Red
+terraform state list | Where-Object { $_ -notmatch '^data\.' } | Group-Object { $_.Split('.')[0] } |
+    ForEach-Object { Write-Host "   $($_.Count) $($_.Name)" }
+Write-Host "   The database, the secrets and the Docker images are kept."
+Write-Host ""
+$typed = Read-Host "Type the environment's name ($Environment) to delete it, anything else to stop"
+if ($typed -cne $Environment) {
+    Write-Host "Stopped. Nothing was deleted." -ForegroundColor Yellow
+    exit 1
+}
 
-# Define bucket names with account ID (matching Day 4 naming)
+Write-Host "Emptying the frontend bucket..." -ForegroundColor Yellow
+
+# Define the bucket name with account ID (matching Day 4 naming)
 $FrontendBucket = "$ProjectName-$Environment-frontend-$awsAccountId"
-$MemoryBucket = "$ProjectName-$Environment-memory-$awsAccountId"
 
 # Empty frontend bucket if it exists
 # (native commands don't throw in PowerShell, so check $LASTEXITCODE instead of try/catch)
@@ -65,30 +77,13 @@ if ($LASTEXITCODE -eq 0) {
     Write-Host "  Frontend bucket not found or already empty" -ForegroundColor Gray
 }
 
-# Empty memory bucket if it exists
-aws s3 ls "s3://$MemoryBucket" 2>$null | Out-Null
-if ($LASTEXITCODE -eq 0) {
-    Write-Host "  Emptying $MemoryBucket..." -ForegroundColor Gray
-    aws s3 rm "s3://$MemoryBucket" --recursive
-} else {
-    Write-Host "  Memory bucket not found or already empty" -ForegroundColor Gray
-}
-
 Write-Host "Running terraform destroy..." -ForegroundColor Yellow
 
-# Run terraform destroy with auto-approve. Terraform asks for image_uri even to destroy; its value is not used.
-if ($Environment -eq "prod" -and (Test-Path "prod.tfvars")) {
-    terraform destroy -var-file=prod.tfvars `
-                     -var="project_name=$ProjectName" `
-                     -var="environment=$Environment" `
-                     -var="image_uri=unused" `
-                     -auto-approve
-} else {
-    terraform destroy -var="project_name=$ProjectName" `
-                     -var="environment=$Environment" `
-                     -var="image_uri=unused" `
-                     -auto-approve
-}
+# -auto-approve: the question was asked above. Terraform asks for image_uri even to destroy; its value is not used.
+terraform destroy -var="project_name=$ProjectName" `
+                 -var="environment=$Environment" `
+                 -var="image_uri=unused" `
+                 -auto-approve
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Error: terraform destroy failed - check the output above" -ForegroundColor Red
     exit 1
@@ -97,7 +92,7 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host "Infrastructure for $Environment has been destroyed!" -ForegroundColor Green
 Write-Host ""
 Write-Host "Kept on purpose (not managed by this environment):" -ForegroundColor Cyan
-Write-Host "   - Learned Q&A in s3://$ProjectName-knowledge-$awsAccountId" -ForegroundColor White
+Write-Host "   - Conversations and learned Q&A in the PostgreSQL database (Neon)" -ForegroundColor White
 Write-Host "   - Secrets in SSM Parameter Store (/$ProjectName/...)" -ForegroundColor White
 Write-Host "   - Backend images in the ECR repository $ProjectName-backend" -ForegroundColor White
 Write-Host ""

@@ -1,4 +1,4 @@
-"""Tests for resources.py, which loads Ahmed's profile data (CV, LinkedIn, summary...)."""
+"""Tests for resources.py, which loads what the twin knows about its owner."""
 
 import importlib
 
@@ -11,6 +11,7 @@ def test_profile_data_loads_from_any_working_directory(monkeypatch, tmp_path):
 
     importlib.reload(resources)  # re-run the module's file loading from the new folder
 
-    assert resources.summary
-    assert resources.linkedin != "LinkedIn profile not available"
-    assert resources.resume != "resume is not available"
+    assert resources.facts["name"]
+    assert resources.profile
+    assert resources.answers
+    assert resources.style

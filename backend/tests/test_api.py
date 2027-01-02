@@ -14,6 +14,7 @@ from openai.types.chat import ChatCompletion
 
 import knowledge
 import server
+from database import StoredMessage
 
 WEBHOOK_SECRET = "test-webhook-secret"
 AHMED_CHAT_ID = "12345"
@@ -167,7 +168,7 @@ def test_webhook_rejects_everything_when_no_secret_is_configured(client):
 
 
 def test_webhook_saves_a_reply_to_a_pending_question(client, webhook_configured, telegram):
-    knowledge.save_pending(1001, "What was your first car?", "session-1")
+    knowledge.save_pending(1001, "What was your first car?")
 
     response = post_webhook(client, telegram_reply("A red Golf", reply_to_message_id=1001))
 
@@ -186,8 +187,21 @@ def test_webhook_warns_when_the_reply_matches_no_question(client, webhook_config
     assert "couldn't match" in telegram[0]
 
 
+def test_webhook_says_so_when_the_answer_could_not_be_saved(client, webhook_configured, telegram, settings, capfd):
+    settings.database_url = "postgresql://twin:very-secret@127.0.0.1:1/twin"  # nothing listens on port 1
+
+    response = post_webhook(client, telegram_reply("A red Golf", reply_to_message_id=1001))
+
+    assert response.status_code == 200  # anything else, and Telegram sends the same reply again and again
+    assert len(telegram) == 1
+    assert "couldn't save" in telegram[0]
+    log = "".join(capfd.readouterr())
+    assert "DATABASE PROBLEM" in log
+    assert "127.0.0.1" not in log and "very-secret" not in log
+
+
 def test_webhook_ignores_other_chats(client, webhook_configured, telegram):
-    knowledge.save_pending(1001, "What was your first car?", "session-1")
+    knowledge.save_pending(1001, "What was your first car?")
 
     response = post_webhook(client, telegram_reply("I'm not Ahmed", 1001, chat_id="99999"))
 
@@ -196,25 +210,7 @@ def test_webhook_ignores_other_chats(client, webhook_configured, telegram):
     assert telegram == []
 
 
-# --- Production paths: S3 conversation memory and OpenRouter key -------------------
-
-
-def test_conversation_is_saved_to_and_loaded_from_s3(client, llm, settings):
-    import boto3
-    from moto import mock_aws
-
-    with mock_aws():
-        s3 = boto3.client("s3", region_name="eu-north-1")
-        s3.create_bucket(Bucket="twin-memory-test", CreateBucketConfiguration={"LocationConstraint": "eu-north-1"})
-        settings.s3_bucket = "twin-memory-test"
-        settings.use_s3 = True
-        llm.answers = [text_answer("I work at Valeo."), text_answer("On ACC.")]
-
-        first = client.post("/chat", json={"message": "Where do you work?"}).json()
-        client.post("/chat", json={"message": "On what?", "session_id": first["session_id"]})
-
-        saved = json.loads(s3.get_object(Bucket="twin-memory-test", Key=f"{first['session_id']}.json")["Body"].read())
-        assert [m["content"] for m in saved] == ["Where do you work?", "I work at Valeo.", "On what?", "On ACC."]
+# --- OpenRouter key ----------------------------------------------------------------
 
 
 def test_missing_openrouter_key_gives_500(client):
@@ -255,3 +251,18 @@ def test_unexpected_error_does_not_leak_internal_details(client, monkeypatch):
     assert response.status_code == 500
     assert "internal detail" not in response.text
     assert "twin-memory-prod" not in response.text
+
+
+def test_the_start_of_a_request_can_come_from_the_cache():
+    """The model provider reuses its work for a request up to the first difference from an earlier one"""
+    earlier: list[StoredMessage] = [
+        {"role": "user", "content": "Hi", "timestamp": ""},
+        {"role": "assistant", "content": "Hello", "timestamp": ""},
+    ]
+
+    english = server.build_messages([], "Hi")
+    arabic = server.build_messages([], "ساكن فين؟")
+    follow_up = server.build_messages(earlier, "Where do you live?")
+
+    assert english[0] == arabic[0] == follow_up[0], "the long system prompt is the same for every visitor"
+    assert follow_up[: len(english) - 1] == english[:-1], "a follow-up starts like the request before it"

@@ -10,6 +10,7 @@ import pytest
 import auth
 import database
 import server
+import trace_deletion
 from tests.test_stream import ask, text_stream
 
 
@@ -82,6 +83,26 @@ def test_delete_removes_the_conversation_and_its_messages(client, anna, chats):
 
     assert client.get(f"/conversations/{chat}").status_code == 404
     assert chats.execute("SELECT count(*) FROM messages").fetchone() == (0,)
+
+
+def test_delete_also_deletes_the_traces(client, anna, monkeypatch):
+    traces_deleted: list[str] = []
+    monkeypatch.setattr(trace_deletion, "delete_chat", traces_deleted.append)
+    chat = save("anna")
+
+    client.delete(f"/conversations/{chat}")
+
+    assert traces_deleted == [chat]
+
+
+def test_nobody_deletes_the_traces_of_someone_elses_chat(client, anna, monkeypatch):
+    traces_deleted: list[str] = []
+    monkeypatch.setattr(trace_deletion, "delete_chat", traces_deleted.append)
+
+    for not_mine in (save("ben"), save(None), str(uuid.uuid4())):
+        assert client.delete(f"/conversations/{not_mine}").status_code == 404
+
+    assert traces_deleted == []
 
 
 # --- Not mine: always the same 404, so nobody can find out which ids exist ------------------

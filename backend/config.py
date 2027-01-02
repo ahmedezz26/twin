@@ -5,7 +5,7 @@ Where values come from, highest priority first:
   2. environment variables               (Terraform sets these on Lambda)
   3. the repo's .env file                (local development)
   4. the defaults below
-Variable names are the field names in upper case, e.g. use_s3 <- USE_S3.
+Variable names are the field names in upper case, e.g. memory_dir <- MEMORY_DIR.
 """
 
 from pathlib import Path
@@ -32,12 +32,13 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=REPO_DIR / ".env",
         env_file_encoding="utf-8",
-        extra="ignore",  # .env also holds deploy-only variables (AWS_ACCOUNT_ID, PROJECT_NAME...)
+        extra="ignore",  # .env also holds a key that only the evals read (EVALS_OPENROUTER_API_KEY)
         validate_assignment=True,  # settings.x = value is validated too (tests do this)
     )
 
     # OpenRouter
-    openrouter_model: str = "openai/gpt-5-mini"
+    # With its date: a name without one can move to a newer version, and nobody would run the evals
+    openrouter_model: str = "openai/gpt-6.1-terra-20261026"
     openrouter_reasoning_effort: Literal["minimal", "low", "medium", "high"] = "low"  # same as production
 
     # Browser origins allowed to call the API
@@ -49,13 +50,13 @@ class Settings(BaseSettings):
     auth_audience: str = ""
     auth_jwks_url: str = ""
 
-    # Conversations without a database, and always the notification counters: local files, or S3 on Lambda
-    use_s3: bool = False
-    s3_bucket: str = ""
+    # Without a database: the conversations and the notification counters, as local files
     memory_dir: Path = REPO_DIR / "memory"
 
-    # Learned Q&A: local files, or the knowledge bucket on Lambda
-    knowledge_bucket: str = ""
+    # AWS sets this on every Lambda. Empty anywhere else
+    aws_lambda_function_name: str = ""
+
+    # Without a database (also in the evals): what the twin learned on Telegram, as local files
     knowledge_dir: Path = REPO_DIR / "knowledge"
 
     # Secrets: locally the value itself (.env); on Lambda only the SSM parameter NAME (*_param)
@@ -71,15 +72,32 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
     database_url_param: str = ""
 
+    # Traces of the answers in Langfuse (see tracing.py). Off without the two keys
+    langfuse_public_key: str = ""
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_secret_key_param: str = ""
+    langfuse_base_url: str = "http://localhost:3000"
+    langfuse_environment: str = "local"
+    langfuse_release: str = ""  # the version of the code, e.g. a commit
+
     @property
     def uses_database(self) -> bool:
         """Are conversations saved in PostgreSQL?"""
         return bool(self.database_url or self.database_url_param)
 
     @model_validator(mode="after")
-    def _s3_needs_a_bucket(self) -> "Settings":
-        if self.use_s3 and not self.s3_bucket:
-            raise ValueError("USE_S3=true requires S3_BUCKET to be set")
+    def _aws_needs_a_database(self) -> "Settings":
+        # Lambda's own disk is read-only and lost with the container: fail at startup, not after the first answer
+        if self.aws_lambda_function_name and not self.uses_database:
+            raise ValueError("On AWS Lambda, DATABASE_URL (or DATABASE_URL_PARAM) must be set")
+        return self
+
+    @model_validator(mode="after")
+    def _langfuse_has_both_keys(self) -> "Settings":
+        secret_key = self.langfuse_secret_key and self.langfuse_secret_key.get_secret_value()
+        secret_key = secret_key or self.langfuse_secret_key_param
+        if bool(self.langfuse_public_key) != bool(secret_key):
+            raise ValueError("LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY must be set together")
         return self
 
     @model_validator(mode="after")

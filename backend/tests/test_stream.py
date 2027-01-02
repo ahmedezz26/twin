@@ -176,7 +176,7 @@ def test_a_stopped_question_is_forgotten_even_if_it_was_already_saved(client, ll
 
     ask(client, "Tell me more", session_id=session_id, stopped_question="Tell me more")
 
-    third_call_messages = [m["content"] for m in llm.calls[2]["messages"][1:]]  # without the system prompt
+    third_call_messages = [m["content"] for m in llm.calls[2]["messages"][1:-1]]  # between the prompt and the note
     assert third_call_messages == ["Where do you work?", "I work at Acme.", "Tell me more"]
     saved = [m["content"] for m in server.load_conversation(session_id)]
     assert saved == ["Where do you work?", "I work at Acme.", "Tell me more", "Short answer."]

@@ -6,7 +6,8 @@ import { API_URL, apiFetch } from './sign-in.ts';
 export type ChatEvent =
     | { type: 'status'; texts: string[] } // playful lines to show while waiting
     | { type: 'token'; text: string } // the next piece of the answer
-    | { type: 'done'; session_id: string } // the answer is complete and saved
+    // The answer is complete and saved. With the ticket it can be rated; null in a chat that isn't recorded
+    | { type: 'done'; session_id: string; rating_ticket?: string | null }
     | { type: 'error'; message: string }; // something failed after the stream had started
 
 /** Turns the raw bytes into events. The network can cut them anywhere, even inside a letter. */
@@ -28,6 +29,8 @@ export async function* parseEvents(body: ReadableStream<Uint8Array>): AsyncGener
                 const type = lines.find((line) => line.startsWith('event: '))?.slice('event: '.length);
                 const data = lines.find((line) => line.startsWith('data: '))?.slice('data: '.length);
                 if (type && data) yield { type, ...JSON.parse(data) } as ChatEvent;
+                // Nothing for the visitor follows, but the server may keep the connection open for its trace
+                if (type === 'done' || type === 'error') return;
             }
         }
     } finally {
@@ -65,17 +68,24 @@ export async function* pace(
     }
 }
 
+export interface Question {
+    message: string;
+    sessionId: string;
+    stoppedQuestion?: string; // the visitor stopped its answer: the server forgets it
+    allowReading: boolean; // the visitor agreed that this chat is read to improve the twin
+}
+
 /** Asks the twin one question. Aborting `signal` closes the connection, which also stops the model. */
-export async function* streamChat(
-    message: string,
-    sessionId: string,
-    stoppedQuestion: string | undefined, // the visitor stopped its answer: the server forgets it
-    signal: AbortSignal
-): AsyncGenerator<ChatEvent> {
+export async function* streamChat(question: Question, signal: AbortSignal): AsyncGenerator<ChatEvent> {
     const response = await apiFetch(`${API_URL}/chat/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message, session_id: sessionId || undefined, stopped_question: stoppedQuestion }),
+        body: JSON.stringify({
+            message: question.message,
+            session_id: question.sessionId || undefined,
+            stopped_question: question.stoppedQuestion,
+            allow_reading: question.allowReading,
+        }),
         signal,
     });
     if (!response.ok || !response.body) throw new Error(`Chat request failed: ${response.status}`);

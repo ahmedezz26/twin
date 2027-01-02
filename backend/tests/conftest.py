@@ -30,9 +30,9 @@ SAFE_DEFAULTS: dict[str, Any] = {
     "auth_issuer": "",
     "auth_audience": "",
     "auth_jwks_url": "",
-    "use_s3": False,
-    "s3_bucket": "",
-    "knowledge_bucket": "",
+    "langfuse_public_key": "",
+    "langfuse_secret_key": None,
+    "langfuse_secret_key_param": "",
     "openrouter_api_key": None,
     "openrouter_api_key_param": "",
     "telegram_bot_token": None,
@@ -45,10 +45,12 @@ SAFE_DEFAULTS: dict[str, Any] = {
 config._settings = config.Settings(**SAFE_DEFAULTS)
 
 # Imported only now, on purpose: server.py reads the settings while it is being imported
+import alerts
 import knowledge
 import server
 import ssm_secrets
 import tools
+import tracing
 
 
 class NetworkBlockedError(RuntimeError):
@@ -84,10 +86,9 @@ def settings(monkeypatch, tmp_path):
     monkeypatch.setattr(ssm_secrets, "_cache", {})
     monkeypatch.setattr(knowledge, "_qa_cache", None)
     monkeypatch.setattr(knowledge, "_qa_cache_time", 0.0)
-    monkeypatch.setattr(knowledge, "_s3_client", None)
-    monkeypatch.setattr(tools, "_s3_client", None)
-    monkeypatch.setattr(server, "_s3_client", None)
+    monkeypatch.setattr(alerts, "_last_sent", {})
     monkeypatch.setattr(server, "_llm_client", None)
+    monkeypatch.setattr(tracing, "_client", None)
 
     # Block real network connections and DNS lookups
     monkeypatch.setattr(socket.socket, "connect", _blocked)
@@ -181,5 +182,17 @@ def chats(migrated_database, settings):
     """The twin switched to PostgreSQL, with empty tables. Use it to look into the database directly."""
     settings.database_url = TEST_URL
     with psycopg.connect(TEST_URL, autocommit=True) as connection:
-        connection.execute("TRUNCATE conversations, sessions CASCADE")
+        connection.execute(
+            "TRUNCATE conversations, sessions, notifications, open_questions, learned_answers, alerts CASCADE"
+        )
         yield connection
+
+
+@pytest.fixture
+def empty_database(migrated_database):
+    """The address of a database without any tables, for tests that run migrations: the others share `twin_test`"""
+    with psycopg.connect(f"{SERVER_URL}/postgres", autocommit=True) as admin:
+        admin.execute("DROP DATABASE IF EXISTS twin_test_migrate WITH (FORCE)")
+        admin.execute("CREATE DATABASE twin_test_migrate")
+        yield f"{SERVER_URL}/twin_test_migrate"
+        admin.execute("DROP DATABASE twin_test_migrate WITH (FORCE)")

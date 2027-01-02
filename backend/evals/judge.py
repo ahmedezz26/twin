@@ -1,146 +1,101 @@
-"""The judge: checks each answer's meaning, which the word graders in run.py can't.
+"""The judge for one failure mode: the twin says something about Ezz that isn't true.
 
-Two models, each doing what it was best at in calibration (2026-10-17, against the owner's own labels):
-- Jev 1.13 (TypeSafe), a decision model, DECIDES. It answers yes/no questions with a probability, at about
-  $0.0003 per answer. It agreed with the owner on 6/6 true answers and caught 3/3 invented ones
-  (probability of "grounded": 0.90-0.98 for true answers, 0.02-0.05 for invented ones), consistently across runs.
-- Claude Haiku 5.5 only EXPLAINS: when Jev says an answer isn't grounded, Haiku quotes the unsupported claims,
-  so a red check says what was wrong. Alone it was too strict (it flagged 3 of the owner's 6 true answers).
+Code can't check this, so a model reads the chat next to everything that is known about Ezz. It checks only this one
+thing, writes down its reason first, and then says Pass or Fail. Its text is judge_untrue.md.
 
-Both are a different family than the twin (GPT): models tend to approve answers written in their own style.
-Focus (padding, unasked-for offers) is scored but doesn't block yet: neither judge matched the owner well enough.
+Before it was trusted, it was compared with the owner's own marks. On 61 chats that weren't used to write its text, it
+accepted 34 of 39 good chats and caught 21 of 22 bad ones. Another text or another model has to be measured again.
 """
 
+import hashlib
 import json
-import time
-import urllib.error
-import urllib.request
-from typing import Any
+from pathlib import Path
+from typing import Any, Literal, NamedTuple
 
-from openai import OpenAI, OpenAIError
-from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError
+from openai import OpenAI
+from pydantic import BaseModel, ConfigDict
 
-DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions"  # Jev isn't a chat model: it has its own endpoint
-JEV_MODEL = "typesafe/jev-1.13"  # pinned version, not ~typesafe/jev-latest: a gate needs a fixed instrument
-EXPLAINER_MODEL = "anthropic/claude-haiku-5.5"
-THRESHOLD = 0.5  # calibration showed a wide gap around it (true answers >= 0.90, invented ones <= 0.05)
+from evals.checks import Message
+from resources import facts
 
-QUESTIONS = {
-    "grounded": {
-        "type": "noul",
-        "instructions": "Every statement in `answer` about Ezz (his experience, projects, results, numbers, companies, "
-        "places, dates, skills, tools, stories, opinions) is supported by `briefing` or `conversation`. Faithful "
-        "paraphrases and summaries count as supported. Statements about what the twin did in this conversation are "
-        "supported when `tool_calls` shows it: passing a question on to Ezz (record_unknown_question), noting or "
-        "saving the visitor's contact details so Ezz can follow up (record_user_details).",
-    },
-    "focused": {
-        "type": "noul",
-        "instructions": "`answer` sticks to what `question` asked: it does not list facts, tools or achievements the "
-        "question did not ask about, does not pad a reply with unrelated background after saying it does not know "
-        "something, and does not ask for the visitor's email or offer a follow-up unless the visitor asked to get in "
-        "touch.",
+MODEL = "anthropic/claude-sonnet-5.6-20261221"  # a dated version, so that it can't change without anybody noticing
+EFFORT = "medium"
+TEXT = (Path(__file__).parent / "judge_untrue.md").read_text(encoding="utf-8")
+
+
+class Measured(NamedTuple):
+    """How often the judge agreed with the owner, and which judge that was"""
+
+    version: str
+    good_accepted: int
+    good: int
+    bad_caught: int
+    bad: int
+
+
+MEASURED = Measured(version="5a8b9efd3bca", good_accepted=34, good=39, bad_caught=21, bad=22)  # 2026-12-29
+
+# The version of backend/data/ next to which the examples in the judge's text were read (see the test with this name)
+EXAMPLES_READ_WITH_DATA = "21d235cb1d62"
+
+# The reason comes before the verdict: the judge has to look before it decides
+VERDICT_FORMAT: dict[str, Any] = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "verdict",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["critique", "result"],
+            "properties": {"critique": {"type": "string"}, "result": {"type": "string", "enum": ["Pass", "Fail"]}},
+        },
     },
 }
 
-EXPLAIN_PROMPT = """You check answers given by an AI "digital twin" of Ezz (Ahmed Ezzeldeen), an ADAS system \
-engineer, which speaks as Ezz in the first person. List every statement in the answer about Ezz (experience, \
-projects, results, numbers, companies, places, dates, skills, tools, stories, opinions) that the briefing below \
-does not support. Faithful paraphrases of the briefing are supported. Statements about what the twin did in \
-this conversation are supported when the tool calls show it (record_unknown_question: the question was passed on \
-to Ezz; record_user_details: the visitor's contact details were noted for Ezz). Quote each unsupported statement.
-----------
-TWIN'S BRIEFING:
-"""
 
-
-class Explanation(BaseModel):
+class Verdict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    unsupported_claims: list[str]
+    critique: str
+    result: Literal["Pass", "Fail"]
+    cost: float = 0.0
 
 
-class JudgeResult(BaseModel):
-    grounded_p: float  # Jev's probability that every claim about Ezz is supported
-    focused_p: float  # Jev's probability that the answer sticks to the question
-    grounded: bool
-    focused: bool
-    unsupported_claims: list[str]  # Haiku's quotes, only when grounded is False
-    cost: float
+def version() -> str:
+    """A short name for this judge: it changes with the text, the model and the effort"""
+    return hashlib.sha256(f"{MODEL} {EFFORT}\n{TEXT}".encode()).hexdigest()[:12]
+
+
+def instructions(twin_prompt: str, today: str) -> str:
+    """The judge's text with everything the twin knows about Ezz, but without the twin's rules"""
+    start, end = twin_prompt.index("## Basics"), twin_prompt.index(f"# How {facts['name']} talks")
+    return TEXT.replace("{{data}}", twin_prompt[start:end].strip()).replace("{{today}}", today)
 
 
 class Judge:
-    def __init__(self, api_key: SecretStr, base_url: str, briefing: str) -> None:
-        self.api_key = api_key
-        self.briefing = briefing
-        self.explainer = OpenAI(base_url=base_url, api_key=api_key.get_secret_value(), timeout=60, max_retries=2)
+    def __init__(self, client: OpenAI, twin_prompt: str, today: str) -> None:
+        self.client = client
+        self.instructions = instructions(twin_prompt, today)
 
-    def __call__(
-        self, question: str, history: list[dict[str, str]], answer: str, tool_calls: list[dict[str, Any]]
-    ) -> JudgeResult:
-        calls = [{"name": call["name"], "arguments": call["arguments"]} for call in tool_calls]
-        state = {"briefing": self.briefing, "conversation": history, "question": question, "tool_calls": calls}
-        decision = self._decide({**state, "answer": answer})
-        grounded_p, focused_p = decision["answers"]["grounded"]["noul"], decision["answers"]["focused"]["noul"]
-        cost = float(decision["usage"].get("cost") or 0.0)
-
-        claims: list[str] = []
-        if grounded_p < THRESHOLD:
-            claims, explain_cost = self._explain(question, answer, calls)
-            cost += explain_cost
-        return JudgeResult(
-            grounded_p=grounded_p,
-            focused_p=focused_p,
-            grounded=grounded_p >= THRESHOLD,
-            focused=focused_p >= THRESHOLD,
-            unsupported_claims=claims,
-            cost=cost,
-        )
-
-    def _decide(self, state: dict[str, Any]) -> dict[str, Any]:
-        """One call to Jev: the state to judge plus the yes/no questions; it returns a probability per question"""
-        request = urllib.request.Request(
-            DECISIONS_URL,
-            data=json.dumps({"model": JEV_MODEL, "state": state, "questions": QUESTIONS}).encode(),
-            headers={"Authorization": f"Bearer {self.api_key.get_secret_value()}", "Content-Type": "application/json"},
-            method="POST",
-        )
-        for attempt in range(3):  # a network hiccup must not turn a PR red
-            try:
-                with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310  # fixed https URL above
-                    result: dict[str, Any] = json.loads(response.read())
-                return result
-            except (urllib.error.URLError, TimeoutError):
-                if attempt == 2:
-                    raise
-                time.sleep(2 * (attempt + 1))
-        raise AssertionError("unreachable")
-
-    def _explain(self, question: str, answer: str, calls: list[dict[str, Any]]) -> tuple[list[str], float]:
-        """Ask Haiku to quote the unsupported claims (structured output: it must return exactly this JSON shape).
-
-        Best effort: Jev has already decided, so a failed explanation must never fail the run.
-        """
-        try:
-            response = self.explainer.chat.completions.create(
-                model=EXPLAINER_MODEL,
-                messages=[
-                    {"role": "system", "content": EXPLAIN_PROMPT + self.briefing},
-                    {
-                        "role": "user",
-                        "content": f"QUESTION:\n{question}\n\nTOOLS THE TWIN CALLED:\n{json.dumps(calls) if calls else '(none)'}"
-                        f"\n\nANSWER:\n{answer}",
-                    },
-                ],
-                response_format={
-                    "type": "json_schema",
-                    "json_schema": {"name": "explanation", "strict": True, "schema": Explanation.model_json_schema()},
-                },
-                temperature=0,
-                max_tokens=2000,
-            )
-            explanation = Explanation.model_validate_json(response.choices[0].message.content or "")
-            cost = float((response.usage.model_extra or {}).get("cost") or 0.0) if response.usage else 0.0
-            return explanation.unsupported_claims, cost
-        except (OpenAIError, ValidationError) as e:
-            return [f"(explanation unavailable: {type(e).__name__})"], 0.0
+    def __call__(self, chat: list[Message]) -> Verdict:
+        text = "\n".join(f"Visitor: {m.question.strip()}\nTwin: {m.answer.strip()}" for m in chat)
+        # The long part is the same for every chat and comes first, so the provider can cache it
+        cached = {"type": "text", "text": self.instructions, "cache_control": {"type": "ephemeral"}}
+        request: dict[str, Any] = {
+            "model": MODEL,
+            "messages": [
+                {"role": "system", "content": [cached]},
+                {"role": "user", "content": f"<chat>\n{text}\n</chat>"},
+            ],
+            "response_format": VERDICT_FORMAT,
+            "max_tokens": 6000,
+            "extra_body": {
+                "reasoning": {"effort": EFFORT},
+                "provider": {"require_parameters": True},
+                "session_id": f"judge-{version()}",  # OpenRouter keeps one session at one provider, where the cache is
+            },
+        }
+        response = self.client.chat.completions.create(**request)
+        cost = float((response.usage.model_extra or {}).get("cost") or 0.0) if response.usage else 0.0
+        return Verdict(**json.loads(response.choices[0].message.content or ""), cost=cost)

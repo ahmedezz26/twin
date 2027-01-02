@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import Script from 'next/script';
 import { signIn } from '@/lib/sign-in';
 
@@ -15,12 +15,17 @@ declare global {
             accounts: {
                 id: {
                     initialize(options: { client_id: string; callback: (response: { credential: string }) => void }): void;
-                    renderButton(parent: HTMLElement, options: { locale?: string }): void;
+                    renderButton(
+                        parent: HTMLElement,
+                        options: { locale?: string; shape?: 'pill'; theme?: 'outline' | 'filled_black' }
+                    ): void;
                 };
             };
         };
     }
 }
+
+const DARK = '(prefers-color-scheme: dark)';
 
 let initialized = false; // Google wants this done once per page, also when the button comes back later
 let onGoogleToken: (token: string) => void; // of the button that is on the page now
@@ -45,14 +50,25 @@ export default function GoogleButton() {
         }
         initialized = true;
         // In English like the rest of the page; Google would choose by the visitor's location
-        id.renderButton(container.current, { locale: 'en' });
+        const theme = window.matchMedia(DARK).matches ? 'filled_black' : 'outline';
+        id.renderButton(container.current, { locale: 'en', shape: 'pill', theme });
     };
+
+    // Google draws the button once, so it has to be asked again when the device switches between light and dark
+    const redraw = useEffectEvent(showButton);
+    useEffect(() => {
+        const scheme = window.matchMedia(DARK);
+        const onChange = () => redraw();
+        scheme.addEventListener('change', onChange);
+        return () => scheme.removeEventListener('change', onChange);
+    }, []);
 
     return (
         <>
-            <div ref={container} className="min-h-11" />
+            {/* Light: otherwise the browser puts a white box behind Google's frame in dark mode */}
+            <div ref={container} className="min-h-11 content-center scheme-light" />
             {problem && (
-                <p role="alert" className="text-sm text-red-700">
+                <p role="alert" className="text-sm text-danger">
                     {problem}
                 </p>
             )}

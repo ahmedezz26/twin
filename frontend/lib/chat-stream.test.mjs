@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { pace, parseEvents, wakeBackend } from './chat-stream.ts';
+import { pace, parseEvents, streamChat, wakeBackend } from './chat-stream.ts';
 
 // A response body that arrives in exactly these network pieces
 function body(...pieces) {
@@ -118,4 +118,25 @@ test('wakeBackend calls /health, and a failure there never reaches the page', as
     });
     await wakeBackend();
     assert.deepEqual(calls, ['http://localhost:8000/health']);
+});
+
+test('the answer ends at `done`, even while the connection stays open', { timeout: 2000 }, async () => {
+    // The server still sends its trace then, and nobody should wait for that
+    const open = new ReadableStream({
+        start: (controller) => controller.enqueue(new TextEncoder().encode('event: done\ndata: {"session_id": "1"}\n\n')),
+    });
+    assert.deepEqual(await collect(open), [{ type: 'done', session_id: '1' }]);
+});
+
+test('a question says whether the visitor agreed that the chat is read', async (t) => {
+    const sent = [];
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+        sent.push(JSON.parse(options.body));
+        return new Response('event: done\ndata: {"session_id": "1"}\n\n');
+    });
+    for (const allowReading of [true, false]) {
+        const question = { message: 'Hi', sessionId: '1', allowReading };
+        for await (const event of streamChat(question, new AbortController().signal)) assert.equal(event.type, 'done');
+    }
+    assert.deepEqual(sent.map((body) => body.allow_reading), [true, false]);
 });

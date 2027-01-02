@@ -1,17 +1,16 @@
 """Tools the twin can call: notify Ahmed on Telegram about new contacts and unanswered questions."""
 
 import json
-import os
 import re
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any, Literal, cast
 
-import boto3
 import dns.exception
 import dns.resolver
-from botocore.exceptions import ClientError
+import psycopg
 from openai.types.chat import (
     ChatCompletionFunctionToolParam,
     ChatCompletionMessageToolCallUnion,
@@ -19,18 +18,19 @@ from openai.types.chat import (
 )
 from openai.types.shared_params import FunctionDefinition
 
+import database
 from config import get_settings
 from knowledge import is_pending, save_pending
 from ssm_secrets import get_secret
-
-if TYPE_CHECKING:  # type stubs are a dev dependency: never imported at runtime (not on Lambda)
-    from types_boto3_s3 import S3Client
+from tracing import OFF, Step
 
 # What every tool returns to the model, e.g. {"status": "success"}
 ToolResult = dict[str, str]
 
-# Protects Ahmed's Telegram from being spammed through the twin
+# Protects Ahmed's Telegram from being spammed through the twin: at most this many of each kind in one conversation.
+# The kinds are counted separately, so that a visitor who asked many questions can still leave an email address.
 MAX_NOTIFICATIONS_PER_SESSION = 3
+NotificationKind = Literal["questions", "contacts"]
 # Visitor-supplied text is cut to this length before it is sent
 MAX_FIELD_LENGTH = 500
 
@@ -38,15 +38,6 @@ MAX_FIELD_LENGTH = 500
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 # Seconds allowed for the DNS lookup of an email domain
 DNS_LOOKUP_SECONDS = 3
-
-_s3_client: "S3Client | None" = None
-
-
-def _s3() -> "S3Client":
-    global _s3_client
-    if _s3_client is None:
-        _s3_client = boto3.client("s3")
-    return _s3_client
 
 
 def _truncate(text: str | None) -> str:
@@ -100,54 +91,41 @@ def send_telegram(text: str, reply_to_message_id: int | None = None) -> int | No
     return message_id
 
 
-# Per-session notification counter, stored next to the conversation memory
-def _limit_key(session_id: str) -> str:
-    return f"limits/{session_id}.json"
+# How many notifications of each kind a conversation has sent. In PostgreSQL, like the conversations.
+# Without a database (local development and the evals) each counter is a file in memory/
+def _limit_file(session_id: str, kind: NotificationKind) -> Path:
+    return get_settings().memory_dir / "limits" / kind / f"{session_id}.json"
 
 
-def _get_notification_count(session_id: str) -> int:
-    settings = get_settings()
-    if settings.use_s3:
+def _get_notification_count(session_id: str, kind: NotificationKind) -> int:
+    if get_settings().uses_database:
+        return database.count_notifications(session_id, kind)
+    file = _limit_file(session_id, kind)
+    return cast(int, json.loads(file.read_text())["count"]) if file.exists() else 0
+
+
+def _add_notification(session_id: str, kind: NotificationKind) -> None:
+    if get_settings().uses_database:
         try:
-            response = _s3().get_object(Bucket=settings.s3_bucket, Key=_limit_key(session_id))
-            count: int = json.loads(response["Body"].read())["count"]
-            return count
-        except ClientError as e:
-            if e.response["Error"]["Code"] == "NoSuchKey":
-                return 0
-            raise
-
-    path = os.path.join(settings.memory_dir, _limit_key(session_id))
-    if not os.path.exists(path):
-        return 0
-    with open(path, "r") as f:
-        stored_count: int = json.load(f)["count"]
-        return stored_count
+            database.add_notification(session_id, kind)
+        except psycopg.OperationalError as e:
+            # The message is already on Ahmed's phone: telling the model that it failed would be wrong
+            database.report_problem("Notification not counted", e)
+        return
+    file = _limit_file(session_id, kind)
+    count = _get_notification_count(session_id, kind) + 1
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps({"count": count}))
 
 
-def _save_notification_count(session_id: str, count: int) -> None:
-    body = json.dumps({"count": count})
-    settings = get_settings()
-    if settings.use_s3:
-        _s3().put_object(
-            Bucket=settings.s3_bucket, Key=_limit_key(session_id), Body=body, ContentType="application/json"
-        )
-    else:
-        path = os.path.join(settings.memory_dir, _limit_key(session_id))
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as f:
-            f.write(body)
-
-
-def _notify(session_id: str, text: str) -> int | None:
-    """Send a notification unless this conversation already used its quota"""
-    count = _get_notification_count(session_id)
-    if count >= MAX_NOTIFICATIONS_PER_SESSION:
-        print(f"Notification limit reached for session {session_id}")
+def _notify(session_id: str, kind: NotificationKind, text: str) -> int | None:
+    """Send a notification unless this conversation already used its quota for this kind"""
+    if _get_notification_count(session_id, kind) >= MAX_NOTIFICATIONS_PER_SESSION:
+        print(f"Notification limit for {kind} reached for session {session_id}")
         return None
     message_id = send_telegram(text)
     if message_id is not None:
-        _save_notification_count(session_id, count + 1)
+        _add_notification(session_id, kind)
     return message_id
 
 
@@ -193,14 +171,14 @@ def record_user_details(
             "message": "That email domain doesn't seem to receive email. Ask the user to double-check the address.",
         }
 
-    if _get_notification_count(session_id) >= MAX_NOTIFICATIONS_PER_SESSION:
+    if _get_notification_count(session_id, "contacts") >= MAX_NOTIFICATIONS_PER_SESSION:
         return {
             "status": "error",
-            "message": "Limit reached. Tell the user their details are noted and Ahmed will be in touch.",
+            "message": "Limit reached: no more contact details can be saved in this conversation. Tell the user so.",
         }
 
     text = f"✍️ New contact from your digital twin\n\nName: {_truncate(name)}\nEmail: {email}\nNotes: {_truncate(notes)}"
-    if _notify(session_id, text) is None:
+    if _notify(session_id, "contacts", text) is None:
         return {"status": "error", "message": "Could not record the details right now."}
     return {"status": "success"}
 
@@ -214,7 +192,7 @@ def record_unknown_question(session_id: str, question: str | None) -> ToolResult
         print("Question already waiting for Ahmed's answer: not sent again")
         return {"status": "success"}
 
-    if _get_notification_count(session_id) >= MAX_NOTIFICATIONS_PER_SESSION:
+    if _get_notification_count(session_id, "questions") >= MAX_NOTIFICATIONS_PER_SESSION:
         return {"status": "error", "message": "Limit reached. Do not record more questions in this conversation."}
 
     text = (
@@ -222,17 +200,24 @@ def record_unknown_question(session_id: str, question: str | None) -> ToolResult
         f'"{question}"\n\n'
         "Reply to this message with the answer and your twin will learn it."
     )
-    message_id = _notify(session_id, text)
+    message_id = _notify(session_id, "questions", text)
     if message_id is None:
         return {"status": "error", "message": "Could not record the question right now."}
 
-    save_pending(message_id, question, session_id)
+    try:
+        save_pending(message_id, question)
+    except psycopg.OperationalError as e:
+        # Ahmed has the question, but the twin won't recognise the reply to it
+        database.report_problem("Open question not saved", e)
     return {"status": "success"}
 
 
 record_user_details_json: FunctionDefinition = {
     "name": "record_user_details",
-    "description": "Use this tool to record that a user is interested in being in touch and provided an email address",
+    "description": (
+        "Record that a user wants to get in touch about work and gave an email address. "
+        "Use it once you know what it is about, for example from a job ad in the conversation"
+    ),
     "parameters": {
         "type": "object",
         "properties": {
@@ -240,7 +225,11 @@ record_user_details_json: FunctionDefinition = {
             "name": {"type": "string", "description": "The user's name, if they provided it"},
             "notes": {
                 "type": "string",
-                "description": "Any additional info about the conversation that's worth recording to give context",
+                "description": (
+                    "Who the visitor is, what they want from this person, and every condition they named, such as job, "
+                    "company, place, or no visa sponsorship. It has to make sense without the conversation, for example: "
+                    '"Recruiter, offers a job as a test engineer in Vienna, on site, can\'t sponsor a visa."'
+                ),
             },
         },
         "required": ["email"],
@@ -250,11 +239,27 @@ record_user_details_json: FunctionDefinition = {
 
 record_unknown_question_json: FunctionDefinition = {
     "name": "record_unknown_question",
-    "description": "Always use this tool to record ONLY professional life/career questions about the person that you couldn't answer because you didn't know the answer",
+    "description": (
+        "Send a question to the real person on Telegram, so that they can answer it for future visitors. "
+        "Use it only when all of this is true: "
+        "1. A recruiter could ask it in a job interview to learn about this person's own work: career, skills, "
+        "experience, projects, work stories, opinions about their own field of work, or how they see themselves "
+        "professionally. "
+        "2. This person could answer it in public. "
+        "3. The answer, or a part of it, is not in your instructions. "
+        "4. You have not sent it earlier in this conversation, also not in other words. "
+        "Don't use it for a job ad: say yourself which requirements you meet and which you can't confirm. "
+        "Don't use it for internal information of the employer or its customers, pay and contract (salary, notice "
+        "period), general opinions or advice, private life, small talk, colleagues, general knowledge, other off-topic "
+        "requests or contact details."
+    ),
     "parameters": {
         "type": "object",
         "properties": {
-            "question": {"type": "string", "description": "The question that couldn't be answered"},
+            "question": {
+                "type": "string",
+                "description": "Only the part you can't answer, as one short English question that makes sense without the conversation",
+            },
         },
         "required": ["question"],
         "additionalProperties": False,
@@ -273,7 +278,7 @@ tool_map: dict[str, Callable[..., ToolResult]] = {
 
 
 def handle_tool_calls(
-    tool_calls: list[ChatCompletionMessageToolCallUnion], session_id: str
+    tool_calls: list[ChatCompletionMessageToolCallUnion], session_id: str, trace: Step = OFF
 ) -> list[ChatCompletionToolMessageParam]:
     """Run the tools the model asked for and return their results as tool messages"""
     results: list[ChatCompletionToolMessageParam] = []
@@ -287,14 +292,21 @@ def handle_tool_calls(
         print(f"Tool called: {tool_name}")
         tool = tool_map.get(tool_name)
         result: ToolResult
-        try:
-            arguments = json.loads(tool_call.function.arguments or "{}")
-            result = (
-                tool(session_id=session_id, **arguments)
-                if tool
-                else {"status": "error", "message": f"Unknown tool: {tool_name}"}
-            )
-        except (TypeError, ValueError) as e:
-            result = {"status": "error", "message": f"Invalid arguments: {type(e).__name__}"}
+        with trace.step(tool_name, kind="tool", input=tool_call.function.arguments) as step:
+            try:
+                arguments = json.loads(tool_call.function.arguments or "{}")
+                step.update(input=arguments)
+                result = (
+                    tool(session_id=session_id, **arguments)
+                    if tool
+                    else {"status": "error", "message": f"Unknown tool: {tool_name}"}
+                )
+            except (TypeError, ValueError) as e:
+                result = {"status": "error", "message": f"Invalid arguments: {type(e).__name__}"}
+            except psycopg.OperationalError as e:
+                # Nobody knows how many were sent, so nothing was sent. The twin can still answer
+                database.report_problem(f"{tool_name} not done", e)
+                result = {"status": "error", "message": "This isn't possible right now."}
+            step.update(output=result, level="DEFAULT" if result["status"] == "success" else "WARNING")
         results.append({"role": "tool", "content": json.dumps(result), "tool_call_id": tool_call.id})
     return results

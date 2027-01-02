@@ -1,123 +1,48 @@
-"""Q&A knowledge the twin learns from Ahmed's Telegram replies.
+"""What the twin learns from Ahmed's Telegram replies, and the questions that still wait for one.
 
-Stored in a dedicated S3 bucket that is NOT managed by Terraform, so destroying an
-environment never wipes what the twin has learned. Locally (no KNOWLEDGE_BUCKET set)
-everything is stored as files in the repo's knowledge/ folder instead.
-
-Layout:
-  pending/<telegram_message_id>.json   questions waiting for Ahmed's reply
-  asked/<hash of the question>.json    which Telegram message a question was sent in, to not send it twice
-  qa/<timestamp>-<uuid>.json           answered questions (one object per entry, so saves never overwrite each other)
-If a question was answered more than once, the newest answer counts.
+Kept in PostgreSQL, like the conversations. Without a database (local development and the evals) it is files in the
+repo's knowledge/ folder:
+  pending/<telegram_message_id>.json   questions waiting for a reply
+  qa/<timestamp>-<uuid>.json           answered questions
+Every answer is saved on its own, so none is ever overwritten. If a question was answered more than once, the newest
+answer counts.
 """
 
-import hashlib
 import json
-import os
 import re
 import time
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, TypedDict, cast
+from pathlib import Path
+from typing import Any, cast
 
-import boto3
-from botocore.exceptions import ClientError
+import psycopg
 
+import database
 from config import get_settings
-
-if TYPE_CHECKING:  # type stubs are a dev dependency: never imported at runtime (not on Lambda)
-    from types_boto3_s3 import S3Client
+from database import LearnedAnswer
 
 # How long the Q&A list is reused before reading it again from storage
 CACHE_SECONDS = 60
 
-
-class PendingQuestion(TypedDict):
-    """A question sent to Ahmed on Telegram, waiting for his reply."""
-
-    question: str
-    session_id: str
-    asked_at: str
-
-
-class QAEntry(TypedDict):
-    """A question Ahmed answered: the twin uses it in its prompt."""
-
-    question: str
-    answer: str
-    answered_at: str
-
-
-_qa_cache: list[QAEntry] | None = None
+_qa_cache: list[LearnedAnswer] | None = None
 _qa_cache_time = 0.0
-_s3_client: "S3Client | None" = None
 
 
-def _bucket() -> str:
-    return get_settings().knowledge_bucket
+def _save_file(path: Path, data: Mapping[str, str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def _local_dir() -> str:
-    return str(get_settings().knowledge_dir)
+def _read_files(folder: str) -> list[dict[str, Any]]:
+    """Everything saved in this folder, sorted by file name"""
+    files = sorted((get_settings().knowledge_dir / folder).glob("*.json"))
+    return [json.loads(file.read_text(encoding="utf-8")) for file in files]
 
 
-def _s3() -> "S3Client":
-    global _s3_client
-    if _s3_client is None:
-        _s3_client = boto3.client("s3")
-    return _s3_client
-
-
-def _put(key: str, data: Mapping[str, Any]) -> None:
-    body = json.dumps(data, ensure_ascii=False, indent=2)
-    if _bucket():
-        _s3().put_object(Bucket=_bucket(), Key=key, Body=body, ContentType="application/json")
-    else:
-        path = os.path.join(_local_dir(), key)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(body)
-
-
-def _get(key: str) -> dict[str, Any] | None:
-    if _bucket():
-        try:
-            response = _s3().get_object(Bucket=_bucket(), Key=key)
-        except ClientError as e:
-            if e.response["Error"]["Code"] == "NoSuchKey":
-                return None
-            raise
-        return cast(dict[str, Any], json.loads(response["Body"].read().decode("utf-8")))
-
-    path = os.path.join(_local_dir(), key)
-    if not os.path.exists(path):
-        return None
-    with open(path, "r", encoding="utf-8") as f:
-        return cast(dict[str, Any], json.load(f))
-
-
-def _delete(key: str) -> None:
-    if _bucket():
-        _s3().delete_object(Bucket=_bucket(), Key=key)
-    else:
-        path = os.path.join(_local_dir(), key)
-        if os.path.exists(path):
-            os.remove(path)
-
-
-def _list_keys(prefix: str) -> list[str]:
-    if _bucket():
-        keys: list[str] = []
-        paginator = _s3().get_paginator("list_objects_v2")
-        for page in paginator.paginate(Bucket=_bucket(), Prefix=prefix):
-            keys.extend(item["Key"] for item in page.get("Contents", []))
-        return sorted(keys)
-
-    folder = os.path.join(_local_dir(), prefix)
-    if not os.path.isdir(folder):
-        return []
-    return sorted(prefix + name for name in os.listdir(folder) if name.endswith(".json"))
+def _pending_file(telegram_message_id: int) -> Path:
+    return get_settings().knowledge_dir / "pending" / f"{telegram_message_id}.json"
 
 
 def _same_question(question: str) -> str:
@@ -125,61 +50,67 @@ def _same_question(question: str) -> str:
     return " ".join(re.findall(r"\w+", question.lower()))
 
 
-def _asked_key(question: str) -> str:
-    return f"asked/{hashlib.sha256(_same_question(question).encode()).hexdigest()}.json"
-
-
 def is_pending(question: str) -> bool:
-    """Was this question already sent to Ahmed, and is it still waiting for his reply?"""
-    asked = _get(_asked_key(question))
-    return asked is not None and _get(f"pending/{asked['telegram_message_id']}.json") is not None
+    """Was this question already sent to Ahmed, and is it still waiting for a reply?"""
+    if get_settings().uses_database:
+        waiting = database.open_questions()
+    else:
+        waiting = [pending["question"] for pending in _read_files("pending")]
+    return _same_question(question) in map(_same_question, waiting)
 
 
-def save_pending(telegram_message_id: int, question: str, session_id: str) -> None:
+def save_pending(telegram_message_id: int, question: str) -> None:
     """Remember which question a Telegram notification was about, so a reply to it can be matched exactly"""
-    pending: PendingQuestion = {
-        "question": question,
-        "session_id": session_id,
-        "asked_at": datetime.now(UTC).isoformat(),
-    }
-    _put(f"pending/{telegram_message_id}.json", pending)
-    _put(_asked_key(question), {"telegram_message_id": telegram_message_id})
+    if get_settings().uses_database:
+        database.add_open_question(telegram_message_id, question)
+    else:
+        _save_file(
+            _pending_file(telegram_message_id), {"question": question, "asked_at": datetime.now(UTC).isoformat()}
+        )
 
 
-def pop_pending(telegram_message_id: int) -> PendingQuestion | None:
-    """Return the pending question for this Telegram message and remove it, or None if unknown"""
-    key = f"pending/{telegram_message_id}.json"
-    pending = _get(key)
-    if pending is not None:
-        _delete(key)
-    return cast(PendingQuestion | None, pending)
-
-
-def add_qa(question: str, answer: str) -> None:
-    """Save an answered question as its own object"""
+def save_reply(telegram_message_id: int, answer: str) -> str | None:
+    """Learn Ahmed's answer to the question in this Telegram message. Returns the question, or None if unknown"""
     global _qa_cache
+    if get_settings().uses_database:
+        question = database.answer_question(telegram_message_id, answer)
+    else:
+        question = _answer_in_files(telegram_message_id, answer)
+    _qa_cache = None  # make the new answer visible immediately in this container
+    return question
+
+
+def _answer_in_files(telegram_message_id: int, answer: str) -> str | None:
+    pending = _pending_file(telegram_message_id)
+    if not pending.exists():
+        return None
+    question = cast(str, json.loads(pending.read_text(encoding="utf-8"))["question"])
     now = datetime.now(UTC)
-    entry: QAEntry = {"question": question, "answer": answer, "answered_at": now.isoformat()}
-    _put(f"qa/{now.strftime('%Y%m%dT%H%M%S')}-{uuid.uuid4().hex[:8]}.json", entry)
-    # Make the new answer visible immediately in this container
-    _qa_cache = None
+    _save_file(
+        get_settings().knowledge_dir / "qa" / f"{now.strftime('%Y%m%dT%H%M%S%f')}-{uuid.uuid4().hex[:8]}.json",
+        {"question": question, "answer": answer, "answered_at": now.isoformat()},
+    )
+    pending.unlink()
+    return question
 
 
-def list_qa() -> list[QAEntry]:
+def list_qa() -> list[LearnedAnswer]:
     """All answered questions, oldest first, one answer per question (cached for CACHE_SECONDS)"""
     global _qa_cache, _qa_cache_time
     if _qa_cache is not None and time.monotonic() - _qa_cache_time < CACHE_SECONDS:
         return _qa_cache
 
     try:
-        entries = [_get(key) for key in _list_keys("qa/")]
-        # Oldest first, so a newer answer to the same question replaces the older one
-        newest = {_same_question(entry["question"]): cast(QAEntry, entry) for entry in entries if entry}
-        _qa_cache = list(newest.values())
-    except ClientError as e:
-        # Answer without learned Q&A rather than failing the whole chat
-        print(f"Could not load Q&A knowledge: {e.response['Error']['Code']}")
+        if get_settings().uses_database:
+            entries = database.learned_answers()
+        else:
+            entries = cast(list[LearnedAnswer], _read_files("qa"))
+    except psycopg.OperationalError as e:
+        # Answer without what was learned rather than failing the whole chat
+        database.report_problem("Learned answers not loaded", e)
         return _qa_cache or []
 
+    # Oldest first, so a newer answer to the same question replaces the older one
+    _qa_cache = list({_same_question(entry["question"]): entry for entry in entries}.values())
     _qa_cache_time = time.monotonic()
     return _qa_cache

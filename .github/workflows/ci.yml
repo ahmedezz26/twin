@@ -160,6 +160,16 @@ jobs:
           echo "Container user id: $uid"
           test "$uid" != "0"
 
+      # Asked from inside the container, like the Lambda Web Adapter does, and with the header that API Gateway adds
+      - name: Check that the log doesn't have a visitor's IP address
+        run: |
+          docker compose exec -T backend python -c "
+          from urllib.request import Request, urlopen
+          urlopen(Request('http://127.0.0.1:8000/health', headers={'X-Forwarded-For': '203.0.113.7'}))"
+          docker compose logs backend > log.txt
+          grep --quiet '"GET /health HTTP/1.1" 200' log.txt
+          if grep '203.0.113.7' log.txt; then exit 1; fi
+
       - name: Show the backend's logs
         if: ${{ failure() }}
         run: docker compose logs

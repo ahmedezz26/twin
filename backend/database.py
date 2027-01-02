@@ -1,7 +1,10 @@
-"""Chats and sessions saved in PostgreSQL: all the SQL of the twin is in this file.
+"""Everything the twin saves in PostgreSQL: chats, sessions, notification counters, what it learns on Telegram
+and when it sent its last alerts.
+
+All the SQL of the twin is in this file.
 
 Used when there is a database address: DATABASE_URL on the laptop (docker compose sets it), or an SSM parameter
-on AWS (DATABASE_URL_PARAM). Otherwise server.py keeps using files or S3.
+on AWS (DATABASE_URL_PARAM). Otherwise server.py, tools.py and knowledge.py use local files.
 The tables are created by the migrations in migrations/versions/.
 
 Values are always passed separately from the SQL (the %s), never glued into it:
@@ -17,12 +20,15 @@ import psycopg
 from ssm_secrets import get_secret
 
 MAX_TITLE_LENGTH = 60
-# The sidebar shows the newest ones; older ones stay saved
+# The sidebar shows the newest ones; the others stay saved until CHAT_LIFETIME is over
 MAX_LISTED_CONVERSATIONS = 100
+# A chat is deleted this long after its last message, for visitors and signed-in users alike. A question to Ahmed that
+# is still open after this time goes too: it comes from a visitor's chat
+CHAT_LIFETIME = timedelta(days=30)
 
 
 class StoredMessage(TypedDict):
-    """One message of a conversation, as saved in the database, a local file or S3."""
+    """One message of a conversation, as saved in the database or a local file."""
 
     role: Literal["user", "assistant"]
     content: str
@@ -35,6 +41,13 @@ class ConversationSummary(TypedDict):
     id: str
     title: str | None
     updated_at: str
+
+
+class LearnedAnswer(TypedDict):
+    """A question Ahmed answered on Telegram: the twin uses it in its prompt"""
+
+    question: str
+    answer: str
 
 
 class NotYourConversationError(Exception):
@@ -142,6 +155,10 @@ def save_exchange(
                 "INSERT INTO messages (conversation_id, role, content) VALUES (%s, %s, %s)",
                 [conversation_id, role, _clean(content)],
             )
+        # Everyone's old chats, with their messages. Last, so an old chat that is continued right now stays
+        connection.execute("DELETE FROM conversations WHERE updated_at <= now() - %s", [CHAT_LIFETIME])
+        connection.execute("DELETE FROM notifications WHERE updated_at <= now() - %s", [CHAT_LIFETIME])
+        connection.execute("DELETE FROM open_questions WHERE asked_at <= now() - %s", [CHAT_LIFETIME])
 
 
 def _delete_stopped(connection: psycopg.Connection[tuple[Any, ...]], conversation_id: str, question: str) -> None:
@@ -162,6 +179,84 @@ def _title(question: str) -> str:
 def _clean(text: str) -> str:
     """PostgreSQL's text can hold every character except the null character"""
     return text.replace("\x00", "")
+
+
+# --- Notifications: how many Telegram messages each conversation has sent (see tools.py) ---------------
+
+
+def count_notifications(conversation_id: str, kind: str) -> int:
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT sent FROM notifications WHERE conversation_id = %s AND kind = %s", [conversation_id, kind]
+        ).fetchone()
+    return row[0] if row else 0
+
+
+def add_notification(conversation_id: str, kind: str) -> None:
+    """Count one more. PostgreSQL adds it up itself, so two at the same moment are counted as two"""
+    with _connect() as connection:
+        connection.execute(
+            """
+            INSERT INTO notifications (conversation_id, kind, sent) VALUES (%s, %s, 1)
+            ON CONFLICT (conversation_id, kind) DO UPDATE SET sent = notifications.sent + 1, updated_at = now()
+            """,
+            [conversation_id, kind],
+        )
+
+
+# --- What the twin learns on Telegram (see knowledge.py) ----------------------------------------------
+
+
+def add_open_question(telegram_message_id: int, question: str) -> None:
+    with _connect() as connection:
+        connection.execute(
+            "INSERT INTO open_questions (telegram_message_id, question) VALUES (%s, %s)",
+            [telegram_message_id, _clean(question)],
+        )
+
+
+def open_questions() -> list[str]:
+    """The questions that Ahmed hasn't answered yet"""
+    with _connect() as connection:
+        rows = connection.execute("SELECT question FROM open_questions").fetchall()
+    return [question for (question,) in rows]
+
+
+def answer_question(telegram_message_id: int, answer: str) -> str | None:
+    """Turn the open question of this Telegram message into a learned answer. Returns the question, or None if unknown"""
+    with _connect() as connection:
+        # Both in one step: the question is only gone once its answer is saved
+        row = connection.execute(
+            """
+            WITH answered AS (DELETE FROM open_questions WHERE telegram_message_id = %s RETURNING question)
+            INSERT INTO learned_answers (question, answer) SELECT question, %s FROM answered RETURNING question
+            """,
+            [telegram_message_id, _clean(answer)],
+        ).fetchone()
+    return row[0] if row else None
+
+
+def learned_answers() -> list[LearnedAnswer]:
+    """Every answer, oldest first"""
+    with _connect() as connection:
+        rows = connection.execute("SELECT question, answer FROM learned_answers ORDER BY answered_at, id").fetchall()
+    return [{"question": question, "answer": answer} for question, answer in rows]
+
+
+# --- Alerts: when Ahmed was last told about a problem (see alerts.py) --------------------------------
+
+
+def claim_alert(problem: str, pause: timedelta) -> bool:
+    """May whoever asks send an alert about this problem? Of all who ask within `pause`, only the first one may"""
+    with _connect() as connection:
+        claimed = connection.execute(
+            """
+            INSERT INTO alerts (kind) VALUES (%s)
+            ON CONFLICT (kind) DO UPDATE SET sent_at = now() WHERE alerts.sent_at <= now() - %s
+            """,
+            [problem, pause],
+        )
+        return claimed.rowcount == 1
 
 
 # --- Sessions: who stays signed in (see auth.py). Only the hash of a token ever gets here --------------

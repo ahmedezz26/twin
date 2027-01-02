@@ -1,17 +1,15 @@
 import hmac
 import json
-import os
 import traceback
 import uuid
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Literal, cast
+from pathlib import Path
+from typing import Literal, cast
 from uuid import UUID
 
-import boto3
 import psycopg
-from botocore.exceptions import ClientError
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.sse import EventSourceResponse, ServerSentEvent
@@ -20,18 +18,19 @@ from openai.lib.streaming.chat import ChatCompletionStreamState
 from openai.types.chat import ChatCompletion, ChatCompletionAssistantMessageParam, ChatCompletionMessageParam
 from pydantic import BaseModel, Field
 
+import alerts
 import database
 import status_messages
+import thumbs
+import trace_deletion
+import tracing
 from auth import CurrentUser, SignedInUser, Unknown, end_session, start_session
 from config import get_settings
-from context import prompt
+from context import PROMPT_HASH, language_note, prompt
 from database import ConversationSummary, NotYourConversationError, StoredMessage
-from knowledge import add_qa, pop_pending
+from knowledge import list_qa, save_reply
 from ssm_secrets import get_secret
 from tools import get_telegram_chat_id, handle_tool_calls, send_telegram, tools
-
-if TYPE_CHECKING:  # type stubs are a dev dependency: never imported at runtime (not on Lambda)
-    from types_boto3_s3 import S3Client
 
 app = FastAPI()
 
@@ -48,38 +47,37 @@ app.add_middleware(
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 # Tool-calling rounds per message before the model must answer without tools
 MAX_TOOL_ROUNDS = 3
+# What the model may write per call, its reasoning included
+MAX_ANSWER_TOKENS = 4000
 # Longest visitor message accepted: fits a pasted job description (~3-6k characters), blocks abuse
 MAX_MESSAGE_LENGTH = 8000
 
 # Created on first use and reused while the Lambda container stays warm
 _llm_client: OpenAI | None = None
 
-# Created on first use (only on Lambda, where conversations are stored in S3)
-_s3_client: "S3Client | None" = None
-
-
-def _s3() -> "S3Client":
-    global _s3_client
-    if _s3_client is None:
-        _s3_client = boto3.client("s3")
-    return _s3_client
-
 
 # Request/Response models
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=MAX_MESSAGE_LENGTH)
-    # Only ever a UUID, chosen by the page or else by the server: anything else (e.g. "../x") never reaches a file path or S3 key
+    # Only ever a UUID, chosen by the page or else by the server: anything else (e.g. "../x") never reaches a file path
     session_id: UUID | None = None
 
 
 class StreamRequest(ChatRequest):
     # The visitor pressed Stop on the answer to this question: it must not stay in the conversation
     stopped_question: str | None = Field(default=None, max_length=MAX_MESSAGE_LENGTH)
+    # The visitor ticked the box on the first screen. Missing, e.g. from a page that is still open from before: no
+    allow_reading: bool = False
 
 
 class ChatResponse(BaseModel):
     response: str
     session_id: str
+
+
+class Thumb(BaseModel):
+    ticket: str = Field(max_length=1000)  # came with the answer
+    up: bool
 
 
 class SignInRequest(BaseModel):
@@ -96,58 +94,29 @@ def conversation_not_found() -> HTTPException:
     return HTTPException(status_code=404, detail="Conversation not found")
 
 
-# Memory management functions
-def get_memory_path(session_id: str) -> str:
-    return f"{session_id}.json"
+# Conversations live in PostgreSQL. Without a database (local development only) each one is a file in memory/
+def _conversation_file(session_id: str) -> Path:
+    return get_settings().memory_dir / f"{session_id}.json"
 
 
-def load_conversation(session_id: str, user_id: str | None = None) -> list[StoredMessage]:
-    """Load conversation history from storage.
+def load_conversation(
+    session_id: str, user_id: str | None = None, step: tracing.Step = tracing.OFF
+) -> list[StoredMessage]:
+    """What was said before in this conversation.
 
-    When the database is down, the twin still answers, but without knowing what was said before.
+    When the database is down this is empty: the twin still answers, but without knowing it.
     """
-    settings = get_settings()
-    if settings.uses_database:
+    if get_settings().uses_database:
         try:
             return database.load_conversation(session_id, user_id)
         except NotYourConversationError as e:
             raise conversation_not_found() from e
         except psycopg.OperationalError as e:
             database.report_problem("Conversation not loaded", e)
+            step.failed(e)
             return []
-    if settings.use_s3:
-        try:
-            response = _s3().get_object(Bucket=settings.s3_bucket, Key=get_memory_path(session_id))
-            return cast(list[StoredMessage], json.loads(response["Body"].read().decode("utf-8")))
-        except ClientError as e:
-            if e.response["Error"]["Code"] == "NoSuchKey":
-                return []
-            raise
-    else:
-        # Local file storage
-        file_path = os.path.join(settings.memory_dir, get_memory_path(session_id))
-        if os.path.exists(file_path):
-            with open(file_path, "r") as f:
-                return cast(list[StoredMessage], json.load(f))
-        return []
-
-
-def save_conversation(session_id: str, messages: list[StoredMessage]) -> None:
-    """Save conversation history to a file or S3 (with a database, save_exchange adds rows instead)"""
-    settings = get_settings()
-    if settings.use_s3:
-        _s3().put_object(
-            Bucket=settings.s3_bucket,
-            Key=get_memory_path(session_id),
-            Body=json.dumps(messages, indent=2),
-            ContentType="application/json",
-        )
-    else:
-        # Local file storage
-        os.makedirs(settings.memory_dir, exist_ok=True)
-        file_path = os.path.join(settings.memory_dir, get_memory_path(session_id))
-        with open(file_path, "w") as f:
-            json.dump(messages, f, indent=2)
+    file = _conversation_file(session_id)
+    return cast(list[StoredMessage], json.loads(file.read_text())) if file.exists() else []
 
 
 def get_llm_client() -> OpenAI:
@@ -195,13 +164,13 @@ def complete(
     """One OpenRouter call that waits for the whole answer"""
     settings = get_settings()
     with openrouter_errors():
-        # GPT-5 mini is a reasoning model: it doesn't accept temperature/top_p
+        # GPT-6.1 Terra is a reasoning model: it doesn't accept temperature/top_p
         return get_llm_client().chat.completions.create(
             model=settings.openrouter_model,
             messages=messages,
             tools=tools,
             tool_choice=tool_choice,
-            max_tokens=4000,
+            max_tokens=MAX_ANSWER_TOKENS,
             extra_body={"reasoning": {"effort": settings.openrouter_reasoning_effort}},
         )
 
@@ -220,6 +189,10 @@ def build_messages(conversation: list[StoredMessage], user_message: str) -> list
 
     # Add current user message
     messages.append({"role": "user", "content": user_message})
+
+    # What changes from message to message comes last, so the provider can reuse (cache) everything before it
+    questions = [msg["content"] for msg in conversation if msg["role"] == "user"]
+    messages.append({"role": "system", "content": language_note([*questions, user_message])})
     return messages
 
 
@@ -253,6 +226,7 @@ def save_exchange(
     answer: str,
     stopped_question: str | None = None,
     user_id: str | None = None,
+    step: tracing.Step = tracing.OFF,
 ) -> None:
     """Add one question and its answer to the conversation, and save it"""
     if get_settings().uses_database:
@@ -261,14 +235,20 @@ def save_exchange(
         except psycopg.OperationalError as e:
             # The visitor already has the answer: losing it from the history is better than an error message
             database.report_problem("Answer not saved", e)
+            step.failed(e)
+            alerts.database_down()
         return
     # A file holds the whole conversation, already without the stopped exchange, and is written again each time
     conversation.append({"role": "user", "content": question, "timestamp": datetime.now(UTC).isoformat()})
     conversation.append({"role": "assistant", "content": answer, "timestamp": datetime.now(UTC).isoformat()})
-    save_conversation(session_id, conversation)
+    file = _conversation_file(session_id)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps(conversation, indent=2))
 
 
-def stream_llm(conversation: list[StoredMessage], user_message: str, session_id: str) -> Iterator[ServerSentEvent]:
+def stream_llm(
+    conversation: list[StoredMessage], user_message: str, session_id: str, trace: tracing.Step = tracing.OFF
+) -> Iterator[ServerSentEvent]:
     """Like call_llm, but yields the answer as `token` events while the model is still writing it"""
     settings = get_settings()
     messages = build_messages(conversation, user_message)
@@ -276,21 +256,33 @@ def stream_llm(conversation: list[StoredMessage], user_message: str, session_id:
     for round_number in range(MAX_TOOL_ROUNDS + 1):
         # A tool request arrives in fragments, like the text: `state` puts them back together
         state = ChatCompletionStreamState()
+        # After MAX_TOOL_ROUNDS the model has to answer without calling more tools
+        tool_choice: Literal["auto", "none"] = "none" if round_number == MAX_TOOL_ROUNDS else "auto"
         with (
+            trace.model_call(
+                state,
+                input={"messages": messages, "tools": tools},
+                model=settings.openrouter_model,
+                model_parameters={
+                    "reasoning_effort": settings.openrouter_reasoning_effort,
+                    "tool_choice": tool_choice,
+                    "max_tokens": MAX_ANSWER_TOKENS,
+                },
+            ) as call,
             openrouter_errors(),
             get_llm_client().chat.completions.create(
                 model=settings.openrouter_model,
                 messages=messages,
                 tools=tools,
-                # After MAX_TOOL_ROUNDS the model has to answer without calling more tools
-                tool_choice="none" if round_number == MAX_TOOL_ROUNDS else "auto",
-                max_tokens=4000,
+                tool_choice=tool_choice,
+                max_tokens=MAX_ANSWER_TOKENS,
                 extra_body={"reasoning": {"effort": settings.openrouter_reasoning_effort}},
                 stream=True,
             ) as stream,
         ):
             for chunk in stream:
                 state.handle_chunk(chunk)
+                call.saw(chunk)
                 if chunk.choices and (text := chunk.choices[0].delta.content):
                     yield ServerSentEvent(event="token", data={"text": text})
 
@@ -301,7 +293,7 @@ def stream_llm(conversation: list[StoredMessage], user_message: str, session_id:
         # OpenRouter repeats the role in every piece, and `state` joins them into "assistantassistant..."
         request = {**choice.message.model_dump(exclude_none=True), "role": "assistant"}
         messages.append(cast(ChatCompletionAssistantMessageParam, request))
-        messages.extend(handle_tool_calls(list(tool_calls), session_id))
+        messages.extend(handle_tool_calls(list(tool_calls), session_id, trace))
 
 
 def without_stopped(conversation: list[StoredMessage], stopped_question: str | None) -> list[StoredMessage]:
@@ -319,6 +311,7 @@ def stream_answer(
     session_id: str,
     stopped_question: str | None = None,
     user_id: str | Literal[Unknown.USER] | None = None,
+    allow_reading: bool = False,
 ) -> Generator[ServerSentEvent]:
     """Everything the visitor receives for one question: status, token..., then done (or error).
 
@@ -327,13 +320,36 @@ def stream_answer(
 
     The 200 status is sent before the first event, so an error can only be reported as an event.
     """
+    trace = tracing.OFF
+    answer = ""
+    result = "stopped"  # what it stays when the visitor leaves before the end
+    problem: Exception | None = None  # Ahmed hears about it at the end, so the visitor doesn't wait for Telegram
     try:
         yield ServerSentEvent(event="status", data={"texts": status_messages.thinking()})
-        saved = [] if user_id is Unknown.USER else load_conversation(session_id, user_id)
+        # After the first event: right after a cold start, loading langfuse takes about a second
+        if allow_reading:
+            trace = tracing.start_answer(
+                question,
+                session_id,
+                signed_in="unknown" if user_id is Unknown.USER else user_id is not None,  # never who it is
+                stopped_question=stopped_question,
+                allow_reading=True,  # the text that the visitor agreed to is the one of this release
+            )
+        saved: list[StoredMessage] = []
+        if user_id is not Unknown.USER:
+            with trace.step("load-conversation") as step:
+                saved = load_conversation(session_id, user_id, step)
+                step.update(output=saved)
         conversation = without_stopped(saved, stopped_question)
+        trace.update(
+            metadata={
+                "earlier_messages": len(conversation),
+                "system_prompt_hash": PROMPT_HASH,  # the full text is in every generate-answer step
+                "learned_answers": len(list_qa()),  # part of the prompt, but not of its hash
+            }
+        )
 
-        answer = ""
-        for event in stream_llm(conversation, question, session_id):
+        for event in stream_llm(conversation, question, session_id, trace):
             if event.event == "token":
                 answer += event.data["text"]
             yield event
@@ -344,16 +360,34 @@ def stream_answer(
 
         # Only a complete answer is saved: an error or a visitor leaving never gets this far
         if user_id is not Unknown.USER:
-            save_exchange(session_id, conversation, question, answer, stopped_question, user_id)
-        yield ServerSentEvent(event="done", data={"session_id": session_id})
+            with trace.step("save-exchange") as step:
+                save_exchange(session_id, conversation, question, answer, stopped_question, user_id, step)
+        else:
+            alerts.database_down()  # the only reason why we don't know who is asking
+        result = "complete"
+        ticket = thumbs.ticket(trace.trace_id) if trace.trace_id else None  # only a recorded answer can be rated
+        yield ServerSentEvent(event="done", data={"session_id": session_id, "rating_ticket": ticket})
 
     except HTTPException as e:
+        result = "error"
+        trace.failed(e)
+        if e.status_code != 404:  # somebody else's conversation: nothing is broken
+            problem = e
         yield ServerSentEvent(event="error", data={"message": e.detail})
-    except Exception:  # noqa: BLE001 - after the 200, an event is the only way left to report any error
+    except Exception as e:  # noqa: BLE001 - after the 200, an event is the only way left to report any error
+        result = "error"
+        trace.failed(e)
         # Full details go to the logs (CloudWatch); the visitor only gets a generic message
         print("Error while streaming an answer:")
         traceback.print_exc()
+        problem = e
         yield ServerSentEvent(event="error", data={"message": "Something went wrong, please try again"})
+    finally:
+        trace.update(output=answer, metadata={"result": result})
+        trace.end()
+        tracing.send()
+        if problem:
+            alerts.no_answer(problem)
 
 
 @app.get("/")
@@ -362,7 +396,7 @@ async def root() -> dict[str, object]:
     return {
         "message": "AI Digital Twin API (Powered by OpenRouter)",
         "memory_enabled": True,
-        "storage": "PostgreSQL" if settings.uses_database else "S3" if settings.use_s3 else "local",
+        "storage": "PostgreSQL" if settings.uses_database else "local",
         "ai_model": settings.openrouter_model,
     }
 
@@ -370,7 +404,7 @@ async def root() -> dict[str, object]:
 @app.get("/health")
 async def health_check() -> dict[str, object]:
     settings = get_settings()
-    return {"status": "healthy", "use_s3": settings.use_s3, "ai_model": settings.openrouter_model}
+    return {"status": "healthy", "ai_model": settings.openrouter_model}
 
 
 @app.post("/chat", response_model=ChatResponse)
@@ -403,7 +437,19 @@ async def chat(request: ChatRequest) -> ChatResponse:
 def chat_stream(request: StreamRequest, user_id: CurrentUser) -> Iterator[ServerSentEvent]:
     """Same as /chat, but the answer arrives piece by piece as Server-Sent Events"""
     session_id = str(request.session_id or uuid.uuid4())
-    yield from stream_answer(request.message, session_id, request.stopped_question, user_id)
+    yield from stream_answer(request.message, session_id, request.stopped_question, user_id, request.allow_reading)
+
+
+@app.post("/feedback", status_code=204)
+def rate_answer(thumb: Thumb) -> None:
+    """A thumb up or down. Open to everyone, like the chat: the ticket says which answer it is for"""
+    try:
+        thumbs.save(thumb.ticket, thumb.up)
+    except thumbs.BadTicketError as e:
+        raise HTTPException(status_code=400, detail="This answer can't be rated anymore") from e
+    except OSError as e:  # everything that urllib reports
+        print(f"Thumb not saved: {type(e).__name__}")
+        raise HTTPException(status_code=502, detail="Could not save it, please try again") from e
 
 
 @app.post("/telegram-webhook")
@@ -436,17 +482,22 @@ async def telegram_webhook(
             print("Telegram webhook: not a text reply, ignored")
             return {"ok": True}
 
-        pending = pop_pending(reply_to["message_id"])
-        if pending is None:
+        question = save_reply(reply_to["message_id"], answer)
+        if question is None:
             send_telegram(
-                "⚠️ I couldn't match this to a pending question. Reply directly to a 🚨 message.",
+                "⚠️ I couldn't match this to a pending question. Reply directly to a 🚨 message from the last 30 days.",
                 reply_to_message_id=message.get("message_id"),
             )
             return {"ok": True}
 
-        add_qa(pending["question"], answer)
         send_telegram("✅ Saved. Your twin now knows this.", reply_to_message_id=message.get("message_id"))
-        print(f"Telegram webhook: saved answer for: {pending['question'][:60]}")
+        print(f"Telegram webhook: saved answer for: {question[:60]}")
+    except psycopg.OperationalError as e:
+        database.report_problem("Reply on Telegram not saved", e)
+        send_telegram(
+            "⚠️ I couldn't save your answer. Please reply to the question again in a few minutes.",
+            reply_to_message_id=message.get("message_id"),
+        )
     except Exception:  # noqa: BLE001 - webhook must always answer 200, or Telegram retries the update
         print("Error handling Telegram webhook:")
         traceback.print_exc()
@@ -495,6 +546,8 @@ def delete_conversation(conversation_id: UUID, user_id: SignedInUser) -> None:
     """Delete one of my conversations for good"""
     if not database.delete_conversation(str(conversation_id), user_id):
         raise conversation_not_found()
+    # Only now: the line above has checked that the conversation belongs to whoever asks
+    trace_deletion.delete_chat(str(conversation_id))
 
 
 if __name__ == "__main__":

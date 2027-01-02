@@ -8,18 +8,18 @@ variable "project_name" {
 }
 
 variable "environment" {
-  description = "Environment name (dev, test, prod)"
+  description = "Environment name: dev is the live twin, test is free for a trial"
   type        = string
   validation {
-    condition     = contains(["dev", "test", "prod"], var.environment)
-    error_message = "Environment must be one of: dev, test, prod."
+    condition     = contains(["dev", "test"], var.environment)
+    error_message = "Environment must be dev or test."
   }
 }
 
 variable "openrouter_model" {
-  description = "OpenRouter model ID"
+  description = "OpenRouter model ID, with its date: one exact version"
   type        = string
-  default     = "openai/gpt-5-mini"
+  default     = "openai/gpt-6.1-terra-20261026"
 }
 
 variable "openrouter_reasoning_effort" {
@@ -57,14 +57,14 @@ variable "api_throttle_rate_limit" {
   default     = 5
 }
 
-variable "use_custom_domain" {
-  description = "Attach a custom domain to CloudFront"
-  type        = bool
-  default     = false
+variable "langfuse_public_key" {
+  description = "Public key of the Langfuse project for the traces. Empty: no traces"
+  type        = string
+  default     = ""
 }
 
-variable "root_domain" {
-  description = "Apex domain name, e.g. mydomain.com"
+variable "release" {
+  description = "Commit that is deployed, shown in every trace. Set by the deploy script"
   type        = string
   default     = ""
 }

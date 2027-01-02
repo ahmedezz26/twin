@@ -5,11 +5,6 @@ data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
 
 locals {
-  aliases = var.use_custom_domain && var.root_domain != "" ? [
-    var.root_domain,
-    "www.${var.root_domain}"
-  ] : []
-
   name_prefix = "${var.project_name}-${var.environment}"
 
   # SSM parameter holding the OpenRouter API key - created by hand, not by Terraform,
@@ -20,57 +15,46 @@ locals {
   # It must exist before a deploy: without it the chat can't save or load conversations
   database_url_param = "/${var.project_name}/${var.environment}/database_url"
 
+  # SSM parameter holding the secret key of the Langfuse project - also created by hand.
+  # Without it the twin answers as always, but records nothing
+  langfuse_secret_key_param = "/${var.project_name}/${var.environment}/langfuse_secret_key"
+
   # Telegram bot settings (bot token, webhook secret, chat id) - also created by hand in SSM,
   # shared by all environments because there is one bot
   telegram_param_prefix = "/${var.project_name}/telegram"
 
-  # Q&A the twin learns from Telegram replies - this bucket is created by hand, NOT by Terraform,
-  # so destroying an environment never wipes what the twin has learned
-  knowledge_bucket = "${var.project_name}-knowledge-${data.aws_caller_identity.current.account_id}"
-
   # What the backend reads as its settings (backend/config.py)
-  backend_environment = {
-    CORS_ORIGINS                = var.use_custom_domain ? "https://${var.root_domain},https://www.${var.root_domain}" : "https://${aws_cloudfront_distribution.main.domain_name}"
-    S3_BUCKET                   = aws_s3_bucket.memory.id
-    USE_S3                      = "true"
+  backend_environment = merge(local.langfuse_environment, {
+    CORS_ORIGINS                = "https://${aws_cloudfront_distribution.main.domain_name}"
     OPENROUTER_MODEL            = var.openrouter_model
     OPENROUTER_REASONING_EFFORT = var.openrouter_reasoning_effort
     OPENROUTER_API_KEY_PARAM    = local.openrouter_key_param
-    KNOWLEDGE_BUCKET            = local.knowledge_bucket
     # Parameter names only - the Lambda reads the values from SSM at runtime
     DATABASE_URL_PARAM            = local.database_url_param
     TELEGRAM_BOT_TOKEN_PARAM      = "${local.telegram_param_prefix}/bot_token"
     TELEGRAM_WEBHOOK_SECRET_PARAM = "${local.telegram_param_prefix}/webhook_secret"
     TELEGRAM_CHAT_ID_PARAM        = "${local.telegram_param_prefix}/chat_id"
+    # Sign in with Google (backend/auth.py). Nothing here is secret: the client ID is also in the page.
+    # The same values as in compose.yaml, a test compares them
+    AUTH_ISSUER   = "https://accounts.google.com"
+    AUTH_AUDIENCE = "91984747500-cs3cebmt04rr0553ksabc3u3mciutqi2.apps.googleusercontent.com"
+    AUTH_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
+  })
+
+  # Traces of the chats whose visitors agreed to it (backend/tracing.py), on Langfuse's servers in the EU:
+  # the page promises that. Without the public key, e.g. in a deploy from a laptop, nothing is recorded
+  langfuse_environment = var.langfuse_public_key == "" ? {} : {
+    LANGFUSE_PUBLIC_KEY       = var.langfuse_public_key
+    LANGFUSE_SECRET_KEY_PARAM = local.langfuse_secret_key_param
+    LANGFUSE_BASE_URL         = "https://cloud.langfuse.com"
+    LANGFUSE_ENVIRONMENT      = "live"
+    LANGFUSE_RELEASE          = var.release
   }
 
   common_tags = {
     Project     = var.project_name
     Environment = var.environment
     ManagedBy   = "terraform"
-  }
-}
-
-# S3 bucket for conversation memory
-resource "aws_s3_bucket" "memory" {
-  bucket = "${local.name_prefix}-memory-${data.aws_caller_identity.current.account_id}"
-  tags   = local.common_tags
-}
-
-resource "aws_s3_bucket_public_access_block" "memory" {
-  bucket = aws_s3_bucket.memory.id
-
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
-
-resource "aws_s3_bucket_ownership_controls" "memory" {
-  bucket = aws_s3_bucket.memory.id
-
-  rule {
-    object_ownership = "BucketOwnerEnforced"
   }
 }
 
@@ -125,6 +109,10 @@ resource "aws_iam_role" "lambda_role" {
   name = "${local.name_prefix}-lambda-role"
   tags = local.common_tags
 
+  # The most this role can ever do, whatever is attached to it. The policy is made by hand (aws/backend-limit.json):
+  # GitHub's deploy role may only change this role while the limit is on it, and it can't change the limit itself.
+  permissions_boundary = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/twin-backend-limit"
+
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -144,7 +132,7 @@ resource "aws_iam_role_policy_attachment" "lambda_basic" {
   role       = aws_iam_role.lambda_role.name
 }
 
-# Allow the Lambda to read only the OpenRouter API key, the database address and the Telegram parameters
+# Allow the Lambda to read only the OpenRouter API key, the database address, Langfuse's key and the Telegram parameters
 resource "aws_iam_role_policy" "lambda_ssm_openrouter_key" {
   name = "${local.name_prefix}-read-openrouter-key"
   role = aws_iam_role.lambda_role.id
@@ -158,16 +146,12 @@ resource "aws_iam_role_policy" "lambda_ssm_openrouter_key" {
         Resource = [
           "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${local.openrouter_key_param}",
           "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${local.database_url_param}",
+          "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${local.langfuse_secret_key_param}",
           "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${local.telegram_param_prefix}/*",
         ]
       }
     ]
   })
-}
-
-resource "aws_iam_role_policy_attachment" "lambda_s3" {
-  policy_arn = "arn:aws:iam::aws:policy/AmazonS3FullAccess"
-  role       = aws_iam_role.lambda_role.name
 }
 
 # No other website may show our page inside its own, to trick visitors into clicking things on it (clickjacking).
@@ -185,12 +169,8 @@ resource "aws_cloudfront_response_headers_policy" "frontend" {
 
 # CloudFront distribution
 resource "aws_cloudfront_distribution" "main" {
-  aliases = local.aliases
-
   viewer_certificate {
-    acm_certificate_arn            = var.use_custom_domain ? aws_acm_certificate.site[0].arn : null
-    cloudfront_default_certificate = var.use_custom_domain ? false : true
-    ssl_support_method             = var.use_custom_domain ? "sni-only" : null
+    cloudfront_default_certificate = true
     minimum_protocol_version       = "TLSv1.2_2021"
   }
 
@@ -234,96 +214,5 @@ resource "aws_cloudfront_distribution" "main" {
     geo_restriction {
       restriction_type = "none"
     }
-  }
-}
-
-# Optional: Custom domain configuration (only created when use_custom_domain = true)
-data "aws_route53_zone" "root" {
-  count        = var.use_custom_domain ? 1 : 0
-  name         = var.root_domain
-  private_zone = false
-}
-
-resource "aws_acm_certificate" "site" {
-  count                     = var.use_custom_domain ? 1 : 0
-  provider                  = aws.eu_north_1
-  domain_name               = var.root_domain
-  subject_alternative_names = ["www.${var.root_domain}"]
-  validation_method         = "DNS"
-  lifecycle { create_before_destroy = true }
-  tags = local.common_tags
-}
-
-resource "aws_route53_record" "site_validation" {
-  for_each = var.use_custom_domain ? {
-    for dvo in aws_acm_certificate.site[0].domain_validation_options :
-    dvo.domain_name => dvo
-  } : {}
-
-  zone_id = data.aws_route53_zone.root[0].zone_id
-  name    = each.value.resource_record_name
-  type    = each.value.resource_record_type
-  ttl     = 300
-  records = [each.value.resource_record_value]
-}
-
-resource "aws_acm_certificate_validation" "site" {
-  count           = var.use_custom_domain ? 1 : 0
-  provider        = aws.eu_north_1
-  certificate_arn = aws_acm_certificate.site[0].arn
-  validation_record_fqdns = [
-    for r in aws_route53_record.site_validation : r.fqdn
-  ]
-}
-
-resource "aws_route53_record" "alias_root" {
-  count   = var.use_custom_domain ? 1 : 0
-  zone_id = data.aws_route53_zone.root[0].zone_id
-  name    = var.root_domain
-  type    = "A"
-
-  alias {
-    name                   = aws_cloudfront_distribution.main.domain_name
-    zone_id                = aws_cloudfront_distribution.main.hosted_zone_id
-    evaluate_target_health = false
-  }
-}
-
-resource "aws_route53_record" "alias_root_ipv6" {
-  count   = var.use_custom_domain ? 1 : 0
-  zone_id = data.aws_route53_zone.root[0].zone_id
-  name    = var.root_domain
-  type    = "AAAA"
-
-  alias {
-    name                   = aws_cloudfront_distribution.main.domain_name
-    zone_id                = aws_cloudfront_distribution.main.hosted_zone_id
-    evaluate_target_health = false
-  }
-}
-
-resource "aws_route53_record" "alias_www" {
-  count   = var.use_custom_domain ? 1 : 0
-  zone_id = data.aws_route53_zone.root[0].zone_id
-  name    = "www.${var.root_domain}"
-  type    = "A"
-
-  alias {
-    name                   = aws_cloudfront_distribution.main.domain_name
-    zone_id                = aws_cloudfront_distribution.main.hosted_zone_id
-    evaluate_target_health = false
-  }
-}
-
-resource "aws_route53_record" "alias_www_ipv6" {
-  count   = var.use_custom_domain ? 1 : 0
-  zone_id = data.aws_route53_zone.root[0].zone_id
-  name    = "www.${var.root_domain}"
-  type    = "AAAA"
-
-  alias {
-    name                   = aws_cloudfront_distribution.main.domain_name
-    zone_id                = aws_cloudfront_distribution.main.hosted_zone_id
-    evaluate_target_health = false
   }
 }

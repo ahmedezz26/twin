@@ -3,40 +3,32 @@ name: Destroy Environment
 on:
   workflow_dispatch:
     inputs:
-      environment:
-        description: 'Environment to destroy'
-        required: true
-        type: choice
-        options:
-          - dev
-          - test
-          - prod
       confirm:
-        description: 'Type the environment name to confirm destruction'
+        description: 'This deletes the live twin from AWS. Type its environment name, dev, to confirm'
         required: true
 
 # Nothing by default; each job asks for exactly what it needs
 permissions: {}
 
-# Same group as deploy.yml: a destroy never runs while a deploy of the same environment is applying
+# Same group as deploy.yml: a destroy never runs while a deploy is applying
 concurrency:
-  group: terraform-${{ inputs.environment }}
+  group: terraform-dev
   cancel-in-progress: false
 
 jobs:
   destroy:
-    name: Destroy ${{ inputs.environment }}
+    name: Destroy dev
     runs-on: ubuntu-24.04
     # Permissions per job, not per workflow: only this job gets to log in to AWS
     permissions:
       id-token: write # Request an OIDC token to log in to AWS, so no AWS keys are stored in GitHub
       contents: read
     timeout-minutes: 30
-    environment: ${{ inputs.environment }}
+    environment: dev
     # Inputs go into env vars, never straight into run: scripts (template injection).
     # `confirm` is free text, so `$(...)` typed into it would otherwise run as a command.
     env:
-      ENVIRONMENT: ${{ inputs.environment }}
+      ENVIRONMENT: dev
       CONFIRM: ${{ inputs.confirm }}
 
     steps:

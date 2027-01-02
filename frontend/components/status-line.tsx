@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { RadarScan } from '@/components/radar';
 
 const SECONDS_PER_LINE = 2.5;
 
@@ -14,12 +15,8 @@ export default function StatusLine({ texts }: { texts: string[] }) {
     }, []);
 
     return (
-        <div role="status" className="flex items-center gap-3 text-sm italic text-gray-500">
-            <span className="flex space-x-1" aria-hidden="true">
-                <span className="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce" />
-                <span className="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce delay-100" />
-                <span className="w-1.5 h-1.5 bg-gray-400 rounded-full animate-bounce delay-200" />
-            </span>
+        <div role="status" className="flex min-h-7 items-center gap-3 text-ink-soft">
+            <RadarScan />
             {texts.length > 0 && <span>{texts[index % texts.length]}</span>}
         </div>
     );

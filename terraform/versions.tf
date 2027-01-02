@@ -12,8 +12,3 @@ terraform {
 provider "aws" {
   # Uses AWS CLI configuration (aws configure)
 }
-
-provider "aws" {
-  alias  = "eu_north_1"
-  region = "eu-north-1"
-}

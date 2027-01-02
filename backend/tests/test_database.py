@@ -65,6 +65,64 @@ def test_a_new_message_moves_the_conversation_up(chats):
     assert [str(row[0]) for row in rows] == [older, newer]
 
 
+def last_used(chats, conversation_id, ago):
+    """As if the last message of this chat was that long ago"""
+    chats.execute("UPDATE conversations SET updated_at = now() - %s::interval WHERE id = %s", [ago, conversation_id])
+
+
+def test_chats_not_used_for_30_days_are_deleted_with_their_messages(chats):
+    old_visitor, old_anna, recent = new_id(), new_id(), new_id()
+    database.save_exchange(old_visitor, "Q", "A")
+    database.save_exchange(old_anna, "Q", "A", user_id="anna")
+    database.save_exchange(recent, "Q", "A")
+    last_used(chats, old_visitor, "30 days 1 minute")
+    last_used(chats, old_anna, "30 days 1 minute")
+    last_used(chats, recent, "29 days 23 hours")
+
+    new = new_id()
+    database.save_exchange(new, "Q", "A")  # any saved answer cleans up, whoever asked
+
+    assert {str(row[0]) for row in chats.execute("SELECT id FROM conversations")} == {recent, new}
+    assert {str(row[0]) for row in chats.execute("SELECT conversation_id FROM messages")} == {recent, new}
+
+
+def test_notification_counters_not_used_for_30_days_are_deleted(chats):
+    old, recent = new_id(), new_id()
+    database.add_notification(old, "questions")
+    database.add_notification(recent, "questions")
+    chats.execute("UPDATE notifications SET updated_at = now() - interval '30 days' WHERE conversation_id = %s", [old])
+
+    database.save_exchange(new_id(), "Q", "A")  # every answer cleans up
+
+    assert database.count_notifications(old, "questions") == 0
+    assert database.count_notifications(recent, "questions") == 1
+
+
+def test_questions_that_stay_open_for_30_days_are_deleted(chats):
+    database.add_open_question(1, "Do you ski?")
+    database.add_open_question(2, "Do you swim?")
+    database.add_open_question(3, "Do you sing?")
+    database.answer_question(3, "Only in the car.")
+    chats.execute("UPDATE open_questions SET asked_at = now() - interval '30 days' WHERE telegram_message_id = 1")
+    chats.execute("UPDATE learned_answers SET answered_at = now() - interval '1 year'")
+
+    database.save_exchange(new_id(), "Q", "A")  # every answer cleans up
+
+    assert database.open_questions() == ["Do you swim?"]
+    assert database.answer_question(1, "Yes") is None  # too late: nothing is learned from it
+    assert [entry["question"] for entry in database.learned_answers()] == ["Do you sing?"]  # answers stay
+
+
+def test_an_old_chat_that_is_continued_is_kept(chats):
+    chat = new_id()
+    database.save_exchange(chat, "Do you know Python?", "Yes, every day.")
+    last_used(chats, chat, "40 days")
+
+    database.save_exchange(chat, "And C++?", "Also.")
+
+    assert contents(chat) == ["Do you know Python?", "Yes, every day.", "And C++?", "Also."]
+
+
 def test_question_and_answer_are_saved_together_or_not_at_all(chats):
     # Make the database refuse the answer, after it has already accepted the question
     chats.execute("ALTER TABLE messages ADD CONSTRAINT no_answers CHECK (role <> 'assistant')")
@@ -124,7 +182,7 @@ def test_streamed_chat_is_saved_and_remembered(client, llm, chats, settings):
     ask(client, "At Valeo?", session_id=chat)
 
     assert contents(chat) == ["What do you do?", "I work on ACC.", "At Valeo?", "Yes."]
-    sent_to_model = [m["content"] for m in llm.calls[1]["messages"][1:]]
+    sent_to_model = [m["content"] for m in llm.calls[1]["messages"][1:-1]]  # between the prompt and the note
     assert sent_to_model == ["What do you do?", "I work on ACC.", "At Valeo?"]
     assert not settings.memory_dir.exists()  # no JSON files any more
 
