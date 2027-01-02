@@ -4,6 +4,11 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
+# Without this key Terraform removes the monitoring from the backend, and nothing else would tell you
+if (-not $env:TF_VAR_langfuse_public_key -and $env:WITHOUT_MONITORING -ne "yes") {
+    throw "Langfuse's public key is missing, so this deploy would switch the monitoring off. Nothing was changed. Set `$env:TF_VAR_langfuse_public_key, or `$env:WITHOUT_MONITORING = 'yes' to deploy without it on purpose."
+}
+
 Write-Host "Deploying $ProjectName to $Environment ..." -ForegroundColor Green
 
 # 1. Build the backend's Docker image and upload it to ECR: the same steps as scripts/push_image.sh, which explains them
