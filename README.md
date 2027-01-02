@@ -2,7 +2,7 @@
 
 **Try it: [d2sp7b2ynjl1pf.cloudfront.net](https://d2sp7b2ynjl1pf.cloudfront.net)**. No account needed.
 
-<video src="https://github.com/user-attachments/assets/8cccd9a1-883a-48de-ade1-a4856220b7b3" controls width="100%"></video>
+<video src="https://github.com/user-attachments/assets/fd281f66-d072-41a4-955f-23ff75b94f50" controls width="100%"></video>
 
 *78 seconds, with sound. The answers come from the real twin; the chat and the phone are redrawn.*
 
