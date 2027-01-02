@@ -49,6 +49,19 @@ if ($workspaces -notcontains $Environment) {
 # Select the workspace
 terraform workspace select $Environment
 
+# Show what would be gone, and go on only after the environment's name is typed
+Write-Host ""
+Write-Host "This deletes $ProjectName-$Environment from AWS:" -ForegroundColor Red
+terraform state list | Where-Object { $_ -notmatch '^data\.' } | Group-Object { $_.Split('.')[0] } |
+    ForEach-Object { Write-Host "   $($_.Count) $($_.Name)" }
+Write-Host "   The database, the secrets and the Docker images are kept."
+Write-Host ""
+$typed = Read-Host "Type the environment's name ($Environment) to delete it, anything else to stop"
+if ($typed -cne $Environment) {
+    Write-Host "Stopped. Nothing was deleted." -ForegroundColor Yellow
+    exit 1
+}
+
 Write-Host "Emptying the frontend bucket..." -ForegroundColor Yellow
 
 # Define the bucket name with account ID (matching Day 4 naming)
@@ -66,7 +79,7 @@ if ($LASTEXITCODE -eq 0) {
 
 Write-Host "Running terraform destroy..." -ForegroundColor Yellow
 
-# Run terraform destroy with auto-approve. Terraform asks for image_uri even to destroy; its value is not used.
+# -auto-approve: the question was asked above. Terraform asks for image_uri even to destroy; its value is not used.
 if ($Environment -eq "prod" -and (Test-Path "prod.tfvars")) {
     terraform destroy -var-file=prod.tfvars `
                      -var="project_name=$ProjectName" `
