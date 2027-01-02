@@ -77,7 +77,8 @@ jobs:
         run: ./scripts/deploy.sh "$ENVIRONMENT"
         env:
           DEFAULT_AWS_REGION: ${{ secrets.DEFAULT_AWS_REGION }}
-          TF_VAR_langfuse_public_key: ${{ secrets.LANGFUSE_PUBLIC_KEY }} # Without it: no traces
+          TF_VAR_langfuse_public_key: ${{ secrets.LANGFUSE_PUBLIC_KEY }} # Without it the script stops, except:
+          WITHOUT_MONITORING: ${{ vars.WITHOUT_MONITORING }} # "yes" for a twin that has no Langfuse project
 
       - name: Get Deployment URLs
         id: deploy_outputs

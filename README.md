@@ -510,7 +510,7 @@ aws ssm put-parameter --name /twin/telegram/webhook_secret --type SecureString -
    | `AWS_ROLE_ARN` | ARN of the GitHub Actions role |
    | `DEFAULT_AWS_REGION` | `eu-north-1` |
    | `EVALS_OPENROUTER_API_KEY` | OpenRouter key for the evals, with a small credit limit. Without it the evals are skipped, and their check is still green |
-   | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Optional: the two keys of the Langfuse project. The deploy uses only the public one, the daily deletion both. Without them nothing is traced |
+   | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Optional: the two keys of the Langfuse project. The deploy uses only the public one, the daily deletion both. Without a Langfuse project, set the repository **variable** `WITHOUT_MONITORING` to `yes` instead, or the deploy stops |
 
 ### 6. Knowledge data
 
@@ -593,7 +593,7 @@ The script:
 4. builds the frontend with the API URL and uploads it to S3
 
 The workflow does two more things, which a deploy from a laptop has to do by hand:
-- **Traces:** run `export TF_VAR_langfuse_public_key=pk-lf-...` first. Without it, the deploy switches the traces off.
+- **Traces:** run `export TF_VAR_langfuse_public_key=pk-lf-...` first. Without it, the deploy would switch the traces off, so the script stops before it changes anything. `export WITHOUT_MONITORING=yes` deploys without traces on purpose.
 - **The page:** CloudFront can show the old one for up to an hour. Clear its cache with `aws cloudfront create-invalidation --distribution-id <ID> --paths "/*"`.
 
 On Windows, read the output: the PowerShell script doesn't stop when Terraform or the frontend's build fails.

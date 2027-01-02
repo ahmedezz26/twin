@@ -4,6 +4,14 @@ set -e
 ENVIRONMENT=${1:-dev}          # dev | test | prod
 PROJECT_NAME=${2:-twin}
 
+# Without this key Terraform removes the monitoring from the backend, and nothing else would tell you
+if [ -z "$TF_VAR_langfuse_public_key" ] && [ "$WITHOUT_MONITORING" != "yes" ]; then
+  echo "❌ Langfuse's public key is missing, so this deploy would switch the monitoring off. Nothing was changed." >&2
+  echo "   With monitoring:     export TF_VAR_langfuse_public_key=pk-lf-..." >&2
+  echo "   Without, on purpose: export WITHOUT_MONITORING=yes" >&2
+  exit 1
+fi
+
 echo "🚀 Deploying ${PROJECT_NAME} to ${ENVIRONMENT}..."
 
 # 1. Build the backend's Docker image and upload it to ECR
