@@ -98,6 +98,21 @@ def test_notification_counters_not_used_for_30_days_are_deleted(chats):
     assert database.count_notifications(recent, "questions") == 1
 
 
+def test_questions_that_stay_open_for_30_days_are_deleted(chats):
+    database.add_open_question(1, "Do you ski?")
+    database.add_open_question(2, "Do you swim?")
+    database.add_open_question(3, "Do you sing?")
+    database.answer_question(3, "Only in the car.")
+    chats.execute("UPDATE open_questions SET asked_at = now() - interval '30 days' WHERE telegram_message_id = 1")
+    chats.execute("UPDATE learned_answers SET answered_at = now() - interval '1 year'")
+
+    database.save_exchange(new_id(), "Q", "A")  # every answer cleans up
+
+    assert database.open_questions() == ["Do you swim?"]
+    assert database.answer_question(1, "Yes") is None  # too late: nothing is learned from it
+    assert [entry["question"] for entry in database.learned_answers()] == ["Do you sing?"]  # answers stay
+
+
 def test_an_old_chat_that_is_continued_is_kept(chats):
     chat = new_id()
     database.save_exchange(chat, "Do you know Python?", "Yes, every day.")
