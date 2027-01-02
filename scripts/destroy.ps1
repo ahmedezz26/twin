@@ -5,9 +5,9 @@ param(
 )
 
 # Validate environment parameter
-if ($Environment -notmatch '^(dev|test|prod)$') {
+if ($Environment -notmatch '^(dev|test)$') {
     Write-Host "Error: Invalid environment '$Environment'" -ForegroundColor Red
-    Write-Host "Available environments: dev, test, prod" -ForegroundColor Yellow
+    Write-Host "Available environments: dev, test" -ForegroundColor Yellow
     exit 1
 }
 
@@ -80,18 +80,10 @@ if ($LASTEXITCODE -eq 0) {
 Write-Host "Running terraform destroy..." -ForegroundColor Yellow
 
 # -auto-approve: the question was asked above. Terraform asks for image_uri even to destroy; its value is not used.
-if ($Environment -eq "prod" -and (Test-Path "prod.tfvars")) {
-    terraform destroy -var-file=prod.tfvars `
-                     -var="project_name=$ProjectName" `
-                     -var="environment=$Environment" `
-                     -var="image_uri=unused" `
-                     -auto-approve
-} else {
-    terraform destroy -var="project_name=$ProjectName" `
-                     -var="environment=$Environment" `
-                     -var="image_uri=unused" `
-                     -auto-approve
-}
+terraform destroy -var="project_name=$ProjectName" `
+                 -var="environment=$Environment" `
+                 -var="image_uri=unused" `
+                 -auto-approve
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Error: terraform destroy failed - check the output above" -ForegroundColor Red
     exit 1

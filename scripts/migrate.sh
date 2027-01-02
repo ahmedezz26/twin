@@ -8,7 +8,7 @@ set -eo pipefail
 # The old code keeps running for a few more minutes, so a migration must not break it: adding a table or a
 # column is safe; before removing or renaming one, first deploy code that no longer uses it.
 
-ENVIRONMENT=${1:?Usage: scripts/migrate.sh dev|test|prod}
+ENVIRONMENT=${1:?Usage: scripts/migrate.sh dev|test}
 PROJECT_NAME=${2:-twin}
 AWS_REGION=${DEFAULT_AWS_REGION:-eu-north-1}
 PARAMETER="/${PROJECT_NAME}/${ENVIRONMENT}/database_url"

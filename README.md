@@ -577,7 +577,7 @@ Telegram can't reach a local machine, so to test the webhook locally, simulate a
 
 Every merge to `main` deploys the `dev` environment. A ruleset on `main` allows changes only through pull requests whose six checks pass (five CI checks plus the evals), so only checked code is deployed.
 
-`dev` is the live site and the only environment in use. The **Deploy** workflow can also deploy `test` and `prod` from the Actions tab, but they need some preparation first: their own parameters in SSM (`/twin/<env>/...`), for `prod` also a file `terraform/prod.tfvars`, and their addresses registered at Google, or nobody can sign in there.
+`dev` is the live site and the only environment in use. The scripts also accept `test`, for a short trial from a laptop before a risky change to the infrastructure. It needs its own parameters in SSM (`/twin/test/...`), and its address registered at Google, or nobody can sign in there.
 
 ### Manual
 
@@ -615,7 +615,7 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | Variable | Default | Description |
 |---|---|---|
 | `project_name` | `twin` | Resource name prefix |
-| `environment` | `dev` | `dev`, `test` or `prod` |
+| `environment` | `dev` | `dev` or `test` |
 | `openrouter_model` | `openai/gpt-6.1-terra-20261026` | OpenRouter model ID, with its date: one exact version |
 | `openrouter_reasoning_effort` | `low` | `minimal`, `low`, `medium` or `high` |
 | `lambda_timeout` | `60` | Lambda timeout in seconds |
@@ -625,8 +625,6 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | `api_throttle_rate_limit` | `5` | API Gateway requests per second |
 | `langfuse_public_key` | `""` | Public key of the Langfuse project, set by the deploy workflow. Empty: no traces |
 | `release` | `""` | The deployed commit, shown in every trace. Set by the deploy script |
-| `use_custom_domain` | `false` | Attach a custom domain to CloudFront. **Doesn't work yet:** CloudFront accepts only certificates from `us-east-1`, and `main.tf` requests one in `eu-north-1` |
-| `root_domain` | `""` | Apex domain when a custom domain is used |
 
 ### Lambda environment variables (set by Terraform)
 

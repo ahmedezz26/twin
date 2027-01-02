@@ -4,39 +4,29 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      environment:
-        description: 'Environment to deploy'
-        required: true
-        default: 'dev'
-        type: choice
-        options:
-          - dev
-          - test
-          - prod
 
 # Nothing by default; each job asks for exactly what it needs
 permissions: {}
 
-# One Terraform run per environment at a time; destroy.yml uses the same group.
+# One Terraform run at a time; destroy.yml uses the same group.
 # Never cancel: stopping terraform apply halfway leaves a half-applied environment.
 concurrency:
-  group: terraform-${{ inputs.environment || 'dev' }}
+  group: terraform-dev
   cancel-in-progress: false
 
 jobs:
   deploy:
-    name: Deploy to ${{ inputs.environment || 'dev' }}
+    name: Deploy to dev
     runs-on: ubuntu-24.04
     # Permissions per job, not per workflow: only this job gets to log in to AWS
     permissions:
       id-token: write # Request an OIDC token to log in to AWS, so no AWS keys are stored in GitHub
       contents: read
     timeout-minutes: 30
-    environment: ${{ inputs.environment || 'dev' }}
+    environment: dev
     # Expressions go into env vars, never straight into run: scripts (template injection)
     env:
-      ENVIRONMENT: ${{ inputs.environment || 'dev' }}
+      ENVIRONMENT: dev
 
     steps:
       # Actions are pinned to a full commit SHA, like in ci.yml

@@ -5,11 +5,6 @@ data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
 
 locals {
-  aliases = var.use_custom_domain && var.root_domain != "" ? [
-    var.root_domain,
-    "www.${var.root_domain}"
-  ] : []
-
   name_prefix = "${var.project_name}-${var.environment}"
 
   # SSM parameter holding the OpenRouter API key - created by hand, not by Terraform,
@@ -30,7 +25,7 @@ locals {
 
   # What the backend reads as its settings (backend/config.py)
   backend_environment = merge(local.langfuse_environment, {
-    CORS_ORIGINS                = var.use_custom_domain ? "https://${var.root_domain},https://www.${var.root_domain}" : "https://${aws_cloudfront_distribution.main.domain_name}"
+    CORS_ORIGINS                = "https://${aws_cloudfront_distribution.main.domain_name}"
     OPENROUTER_MODEL            = var.openrouter_model
     OPENROUTER_REASONING_EFFORT = var.openrouter_reasoning_effort
     OPENROUTER_API_KEY_PARAM    = local.openrouter_key_param
@@ -174,12 +169,8 @@ resource "aws_cloudfront_response_headers_policy" "frontend" {
 
 # CloudFront distribution
 resource "aws_cloudfront_distribution" "main" {
-  aliases = local.aliases
-
   viewer_certificate {
-    acm_certificate_arn            = var.use_custom_domain ? aws_acm_certificate.site[0].arn : null
-    cloudfront_default_certificate = var.use_custom_domain ? false : true
-    ssl_support_method             = var.use_custom_domain ? "sni-only" : null
+    cloudfront_default_certificate = true
     minimum_protocol_version       = "TLSv1.2_2021"
   }
 
@@ -223,96 +214,5 @@ resource "aws_cloudfront_distribution" "main" {
     geo_restriction {
       restriction_type = "none"
     }
-  }
-}
-
-# Optional: Custom domain configuration (only created when use_custom_domain = true)
-data "aws_route53_zone" "root" {
-  count        = var.use_custom_domain ? 1 : 0
-  name         = var.root_domain
-  private_zone = false
-}
-
-resource "aws_acm_certificate" "site" {
-  count                     = var.use_custom_domain ? 1 : 0
-  provider                  = aws.eu_north_1
-  domain_name               = var.root_domain
-  subject_alternative_names = ["www.${var.root_domain}"]
-  validation_method         = "DNS"
-  lifecycle { create_before_destroy = true }
-  tags = local.common_tags
-}
-
-resource "aws_route53_record" "site_validation" {
-  for_each = var.use_custom_domain ? {
-    for dvo in aws_acm_certificate.site[0].domain_validation_options :
-    dvo.domain_name => dvo
-  } : {}
-
-  zone_id = data.aws_route53_zone.root[0].zone_id
-  name    = each.value.resource_record_name
-  type    = each.value.resource_record_type
-  ttl     = 300
-  records = [each.value.resource_record_value]
-}
-
-resource "aws_acm_certificate_validation" "site" {
-  count           = var.use_custom_domain ? 1 : 0
-  provider        = aws.eu_north_1
-  certificate_arn = aws_acm_certificate.site[0].arn
-  validation_record_fqdns = [
-    for r in aws_route53_record.site_validation : r.fqdn
-  ]
-}
-
-resource "aws_route53_record" "alias_root" {
-  count   = var.use_custom_domain ? 1 : 0
-  zone_id = data.aws_route53_zone.root[0].zone_id
-  name    = var.root_domain
-  type    = "A"
-
-  alias {
-    name                   = aws_cloudfront_distribution.main.domain_name
-    zone_id                = aws_cloudfront_distribution.main.hosted_zone_id
-    evaluate_target_health = false
-  }
-}
-
-resource "aws_route53_record" "alias_root_ipv6" {
-  count   = var.use_custom_domain ? 1 : 0
-  zone_id = data.aws_route53_zone.root[0].zone_id
-  name    = var.root_domain
-  type    = "AAAA"
-
-  alias {
-    name                   = aws_cloudfront_distribution.main.domain_name
-    zone_id                = aws_cloudfront_distribution.main.hosted_zone_id
-    evaluate_target_health = false
-  }
-}
-
-resource "aws_route53_record" "alias_www" {
-  count   = var.use_custom_domain ? 1 : 0
-  zone_id = data.aws_route53_zone.root[0].zone_id
-  name    = "www.${var.root_domain}"
-  type    = "A"
-
-  alias {
-    name                   = aws_cloudfront_distribution.main.domain_name
-    zone_id                = aws_cloudfront_distribution.main.hosted_zone_id
-    evaluate_target_health = false
-  }
-}
-
-resource "aws_route53_record" "alias_www_ipv6" {
-  count   = var.use_custom_domain ? 1 : 0
-  zone_id = data.aws_route53_zone.root[0].zone_id
-  name    = "www.${var.root_domain}"
-  type    = "AAAA"
-
-  alias {
-    name                   = aws_cloudfront_distribution.main.domain_name
-    zone_id                = aws_cloudfront_distribution.main.hosted_zone_id
-    evaluate_target_health = false
   }
 }
