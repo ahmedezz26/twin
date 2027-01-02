@@ -368,8 +368,11 @@ flowchart LR
     V[Visitor agrees] --> T[Trace in Langfuse]
     T --> R[Random chats]
     T --> D[Chats with a thumbs down]
-    R --> E[Ezz reads them]
+    R --> E[Ezz reads and marks them]
     D --> E
+    R --> J[The judge reads them too]
+    D --> J
+    J -->|verdict, only after Ezz's mark| E
     E --> F[Fix and new test]
     F --> C[Evals in the pull request]
     C --> L[Live twin]
@@ -383,7 +386,7 @@ flowchart LR
 
 This has already happened once: on the live page, Ezz found that the twin played along when a visitor swapped names with it. Now a rule in the prompt forbids it, and that chat is a test ([#66](https://github.com/ahmedezz26/twin/pull/66)).
 
-The judge is a second pair of eyes, not a replacement: it only finds the kind of mistake it was made for. The page also counts how often the two agree, which shows over time how good the judge is on live chats. It runs only when Ezz reads, and no alarm depends on it yet.
+The judge is a second pair of eyes, not a replacement: it only finds the kind of mistake it was made for. When Ezz marks a chat as a problem, the page first asks whether the twin said something untrue, because only then should the judge have found it. The page also counts how often the two agree, which shows over time how good the judge is on live chats. It runs only when Ezz reads, and no alarm depends on it yet.
 
 ### How the limits were chosen
 
@@ -405,7 +408,7 @@ Before the alarm is switched on, the 25% has to be calculated again with marked 
 
 - **Only with consent.** The box on the first screen is empty until the visitor ticks it, and it says that Ezz and an AI service may read the chat. Without the tick, nothing goes to Langfuse.
 - **Less data.** Email addresses and phone numbers are removed before a trace is sent.
-- **Short storage.** Traces and thumbs are deleted after 25 days, in Langfuse by a daily workflow and on the laptop at the next start. When a signed-in visitor deletes a chat, its traces go too.
+- **Short storage.** Traces and thumbs are deleted after 25 days, in Langfuse by a daily workflow and on the laptop at the next start. When a signed-in visitor deletes a chat, its traces go too. The judge's reasons quote the chats, so they are removed from the laptop together with them.
 - **No key in the browser.** A thumb goes through the twin's own backend with a signed ticket, so nobody can rate an answer that isn't theirs.
 
 If Langfuse is slow or down, visitors still get their answers: a problem with a trace is only logged.
@@ -653,7 +656,7 @@ Point the Telegram bot at the environment's API. Telegram allows one webhook per
 | Change model or reasoning effort | Edit `terraform/terraform.tfvars` in a pull request. The evals run on it automatically; merging it deploys the change. |
 | Monitor spending | OpenRouter dashboard, per API key. |
 | Delete old traces in Langfuse | Automatic: the **Delete old traces** workflow runs once a day and deletes what is older than 25 days, thumbs included. It needs the repository secrets `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`, and does nothing without them. GitHub switches scheduled workflows off after 60 days without activity in the repository: turn it on again in the Actions tab. |
-| Read real chats | `./scripts/read_chats.sh --days 7` on the laptop. It picks random chats of visitors who agreed, adds the others with a thumbs down, and opens them on a page for notes. The judge of the evals reads them as well, for about one cent each, with the key `EVALS_OPENROUTER_API_KEY` from `.env`; `--no-judge` leaves it out. The keys of the live Langfuse project belong into `.env.langfuse` (`LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL=https://cloud.langfuse.com`), not into `.env`. The chats are saved in `../twin-live-chats`, outside the repository; what is gone from Langfuse is removed there at the next start. |
+| Read real chats | `./scripts/read_chats.sh --days 7` on the laptop. It picks random chats of visitors who agreed, adds the others with a thumbs down, and opens them on a page for notes. The judge of the evals reads them as well, for one to two cents each, with the key `EVALS_OPENROUTER_API_KEY` from `.env`; `--no-judge` leaves it out. The keys of the live Langfuse project belong into `.env.langfuse` (`LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL=https://cloud.langfuse.com`), not into `.env`. The chats are saved in `../twin-live-chats`, outside the repository; what is gone from Langfuse is removed there at the next start. |
 | View logs | CloudWatch Logs group `/aws/lambda/twin-<env>-backend`. Lines are deleted after 30 days. |
 
 ---
