@@ -16,6 +16,7 @@ Set-Location (Split-Path $PSScriptRoot -Parent)   # project root
 Write-Host "Building and uploading the Docker image..." -ForegroundColor Yellow
 $awsAccountId = aws sts get-caller-identity --query Account --output text
 $awsRegion = if ($env:DEFAULT_AWS_REGION) { $env:DEFAULT_AWS_REGION } else { "eu-north-1" }
+$env:AWS_REGION = $awsRegion  # terraform and aws use it too
 $registry = "$awsAccountId.dkr.ecr.$awsRegion.amazonaws.com"
 $repository = "$ProjectName-backend"
 $tag = "$((Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss'))-$(git rev-parse --short HEAD)"

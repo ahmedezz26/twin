@@ -19,6 +19,7 @@ aws_lambda_function.backend"""
 
 FAKE = f"""#!/bin/bash
 echo "$(basename "$0") $*" >> "$(dirname "$0")/calls"
+echo "$AWS_REGION" >> "$(dirname "$0")/regions"
 case "$*" in
     "workspace list") printf '  default\\n* dev\\n  test\\n' ;;
     "state list") echo '{STATE}' ;;
@@ -104,3 +105,13 @@ def test_a_forgotten_variable_does_not_answer_for_you(destroy):
 def test_an_unknown_environment_is_refused_at_once(destroy):
     assert destroy("live", "live\n").returncode != 0
     assert not (destroy.folder / "calls").exists()
+
+
+@pytest.mark.parametrize(
+    ("variables", "region"), [({}, "eu-north-1"), ({"DEFAULT_AWS_REGION": "eu-west-1"}, "eu-west-1")]
+)
+def test_terraform_and_aws_are_told_the_region(destroy, variables, region):
+    destroy("dev", "dev\n", **variables)
+
+    # Otherwise they take the one from the computer's own settings. The first call only asks for the account's number
+    assert set((destroy.folder / "regions").read_text().splitlines()[1:]) == {region}

@@ -27,7 +27,7 @@ echo "🗄️ Updating the database..."
 # 3. Terraform workspace & apply
 cd terraform
 AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-AWS_REGION=${DEFAULT_AWS_REGION:-eu-north-1}
+export AWS_REGION=${DEFAULT_AWS_REGION:-eu-north-1}  # exported: terraform and aws use it too
 terraform init -input=false -reconfigure \
   -backend-config="bucket=twin-terraform-state-${AWS_ACCOUNT_ID}" \
   -backend-config="key=${ENVIRONMENT}/terraform.tfstate" \

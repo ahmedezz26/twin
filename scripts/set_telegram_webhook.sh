@@ -7,7 +7,7 @@ set -e
 # Telegram allows one webhook per bot: the environment you run this for last receives the replies.
 
 ENVIRONMENT=${1:-dev}
-AWS_REGION=${DEFAULT_AWS_REGION:-eu-north-1}
+export AWS_REGION=${DEFAULT_AWS_REGION:-eu-north-1}  # exported: terraform and aws use it too
 
 cd "$(dirname "$0")/../terraform"
 
