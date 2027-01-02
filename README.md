@@ -2,6 +2,10 @@
 
 **Try it: [d2sp7b2ynjl1pf.cloudfront.net](https://d2sp7b2ynjl1pf.cloudfront.net)**. No account needed.
 
+<video src="https://github.com/user-attachments/assets/8cccd9a1-883a-48de-ade1-a4856220b7b3" controls width="100%"></video>
+
+*78 seconds, with sound. The answers come from the real twin; the chat and the phone are redrawn.*
+
 This is the digital twin of Ahmed Ezzeldeen (Ezz). Recruiters and other visitors ask it about Ezz's career, skills and projects, in English or Arabic. It answers in Ezz's voice, using only verified information. What it doesn't know, it passes on to Ezz over Telegram, and it **learns** from the reply.
 
 What makes it more than a prompt with a chat window:
@@ -11,12 +15,6 @@ What makes it more than a prompt with a chat window:
 - **It's careful with visitors' data.** Chats are deleted after about 30 days, and Ezz reads one only if its visitor agreed.
 
 The backend (FastAPI) runs on AWS Lambda, the page (Next.js) on S3 and CloudFront, and the data is in PostgreSQL on Neon. The AWS part is defined in Terraform and deployed by GitHub Actions without any stored AWS keys.
-
----
-
-<video src="https://github.com/user-attachments/assets/0e68bb76-9ed2-4869-aba9-b939ba9e5e80" controls width="100%"></video>
-
-*The video is from October 2026 and shows an earlier design.*
 
 ## Table of Contents
 
