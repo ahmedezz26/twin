@@ -168,7 +168,7 @@ flowchart LR
     └── workflows/
         ├── ci.yml             # Checks on every pull request (required to merge)
         ├── evals.yml          # Evals on PRs that can change the answers, and on demand
-        ├── deploy.yml         # Deploy on push to main, or manually per environment
+        ├── deploy.yml         # Deploy on push to main, or started by hand
         ├── delete-old-traces.yml  # Every day: deletes traces older than 25 days in Langfuse
         └── destroy.yml        # Manually destroy an environment (with confirmation)
 ```

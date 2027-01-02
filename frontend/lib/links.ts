@@ -1,8 +1,9 @@
-/** Finds the web addresses in a message, so the page can show them as links. */
+/** Finds the web and email addresses in a message, so the page can show them as links. */
 
 export type TextPart = { text: string; href?: string };
 
-const ADDRESS = /https?:\/\/[^\s<>"]+/g;
+// A web address, or an email address. The email part allows only plain characters, so it can't carry a subject or a bcc
+const ADDRESS = /https?:\/\/[^\s<>"]+|[A-Za-z0-9._+-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,}/g;
 const END_OF_SENTENCE = /[.,;:!?'*،؛؟]$/;
 const MAX_SHOWN = 48;
 
@@ -23,11 +24,12 @@ export function splitLinks(message: string): TextPart[] {
     const parts: TextPart[] = [];
     let end = 0; // of the last link
     for (const match of message.matchAll(ADDRESS)) {
-        const href = withoutPunctuation(match[0]);
-        if (!URL.canParse(href)) continue;
+        const isWeb = /^https?:/.test(match[0]);
+        const address = isWeb ? withoutPunctuation(match[0]) : match[0];
+        if (isWeb && !URL.canParse(address)) continue;
         if (match.index > end) parts.push({ text: message.slice(end, match.index) });
-        parts.push({ text: shown(new URL(href)), href });
-        end = match.index + href.length;
+        parts.push(isWeb ? { text: shown(new URL(address)), href: address } : { text: address, href: `mailto:${address}` });
+        end = match.index + address.length;
     }
     if (end < message.length) parts.push({ text: message.slice(end) });
     return parts;
