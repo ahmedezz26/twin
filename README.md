@@ -277,12 +277,30 @@ Only one failure mode needs a model as a judge, because code can't tell whether 
 
 Before it was trusted, it was compared with Ezz's own marks on 61 chats that weren't used to write its prompt:
 
-| Ezz's mark | The judge agreed |
-|---|---|
-| Good chat | 34 of 39 |
-| Bad chat | 21 of 22 |
+| Ezz's mark | The judge agreed | 95% interval |
+|---|---|---|
+| Good chat | 34 of 39 (87%) | 73% to 94% |
+| Bad chat | 21 of 22 (95%) | 78% to 99% |
 
-So it misses little and is sometimes too strict. Two unit tests protect it: one fails when its prompt or model changes, because then it has to be measured again. The other fails when `backend/data/` changes, because then the examples in its prompt have to be read again.
+The goal was more than 90% in both rows, and at least 80% was needed to use it. So it may be used, but it's a little too strict: it also fails some good chats. Two unit tests protect it: one fails when its prompt or model changes, because then it has to be measured again. The other fails when `backend/data/` changes, because then the examples in its prompt have to be read again.
+
+### How often is the twin right?
+
+A judge that makes mistakes also counts wrong. But its mistakes were measured, so they can be taken out again (Rogan-Gladen correction). This is the share of chats without an untrue statement about Ezz, in 300 chats of the older twin with GPT-5 mini:
+
+| | Share of good chats |
+|---|---|
+| Raw: what the judge says | 72.0% |
+| **Corrected for the judge's mistakes** | **81.6%** (95% interval: 72.7% to 94.3%) |
+| For comparison: the marks made by hand | 79.0% |
+
+`corrected = (raw + bad found - 1) / (good accepted + bad found - 1) = (0.720 + 0.955 - 1) / (0.872 + 0.955 - 1) = 0.816`
+
+The correction works: its result is much closer to the marks made by hand than the raw number. The interval is wide, because the judge's mistakes were measured on only 61 chats.
+
+**The twin that is live now makes too few of these mistakes for this correction.** In 100 newer chats, the judge accepted 94 of 96 good ones (98%) and found 1 of 4 bad ones. Four are too few to say how many it finds (95% interval: 5% to 70%). The three it missed are borderline: two friendly phrases that go a little too far, and a "Yes" to a question that is only partly true. So the judge stayed as it is, because a new rule for three borderline cases would be overfitting.
+
+The number for this twin comes from reading instead: 96 of 100 chats had no untrue statement (95% interval: 90% to 98%).
 
 ### The evals chose the model
 
@@ -301,12 +319,12 @@ In December 2026, four models got the same prompt and the same 47 tests, five ru
 
 Tests only know old mistakes. So the live twin also got two rounds of 100 new questions each. The answers were read in January 2027:
 
-| Round | Chats with a mistake | How they were read |
-|---|---|---|
-| 1 | 19 of 100 | Ezz read all 100, then AI helpers looked for more and Ezz decided |
-| 2 | 7 of 100 | An AI read all 100 first. Ezz decided each of its marks and read 10 more chats |
+| Round | Chats with a mistake | 95% interval | How they were read |
+|---|---|---|---|
+| 1 | 19 of 100 | 13% to 28% | Ezz read all 100, then AI helpers looked for more and Ezz decided |
+| 2 | 7 of 100 | 3% to 14% | An AI read all 100 first. Ezz decided each of its marks and read 10 more chats |
 
-The questions and the way of reading were different, so the two numbers show roughly where the twin stands, not how much it got better in between.
+These are mistakes of every kind, not only untrue statements. The questions and the way of reading were different, so the two numbers show roughly where the twin stands, not how much it got better in between.
 
 ### In a pull request
 
@@ -366,6 +384,22 @@ flowchart LR
 This has already happened once: on the live page, Ezz found that the twin played along when a visitor swapped names with it. Now a rule in the prompt forbids it, and that chat is a test ([#66](https://github.com/ahmedezz26/twin/pull/66)).
 
 No LLM judge reads the live chats. At the traffic of a personal website, Ezz can read them, and a judge only finds the kind of mistake it was made for.
+
+### How the limits were chosen
+
+| Limit | Value | Why |
+|---|---|---|
+| Alert messages | One an hour for each problem | One outage would otherwise send a message for every visitor |
+| Age of a trace | 25 days | On Langfuse's free plan, the API finds nothing older than 30 days. That leaves 5 days to notice that the daily deletion has stopped |
+| Alarm of a judge on live chats (**planned, not running**) | 25% of the chats failed by the judge | It means that about 15% are really bad, see below |
+
+The alarm is for the day when there are too many chats to read. Its limit was chosen before any live chat was judged, because a limit that is chosen afterwards only confirms what is already there:
+
+1. **What is too much?** 15% of the chats with an untrue statement about Ezz. That is the example value of the evals course that Ezz took, and well above the 4 of 100 found by reading.
+2. **What does the judge show then?** An alarm in Langfuse only sees the raw number, and the judge also fails 13% of the good chats. So 15% bad chats look like `0.15 x 0.955 + 0.85 x 0.128 = 25%`.
+3. **What happens at the alarm?** It doesn't mean that the twin is broken. Ezz reads the failed chats, and real mistakes become tests.
+
+Before the alarm is switched on, the 25% has to be calculated again with marked live chats. It comes from the judge's numbers on the older twin, and on the newer chats it accepted more of the good ones (98% instead of 87%).
 
 ### Visitors' privacy
 
