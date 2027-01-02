@@ -411,16 +411,23 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
                                         {formatTime(message.timestamp)}
                                     </time>
                                 )}
+                                {/* dir="auto": the first letter decides, so Arabic runs from right to left */}
                                 {message.role === 'user' ? (
                                     <div className="max-w-[85%] self-end rounded-3xl rounded-br-lg bg-bubble px-4.5 py-2.5 text-white md:max-w-[75%]">
-                                        <p className="text-[1.0625rem] leading-normal whitespace-pre-wrap wrap-anywhere">
+                                        <p
+                                            dir="auto"
+                                            className="text-[1.0625rem] leading-normal whitespace-pre-wrap wrap-anywhere"
+                                        >
                                             {message.content}
                                         </p>
                                     </div>
                                 ) : (
                                     <div className="max-w-[65ch] self-start">
                                         {message.content && (
-                                            <p className="text-[1.0625rem] leading-relaxed whitespace-pre-wrap wrap-anywhere">
+                                            <p
+                                                dir="auto"
+                                                className="text-[1.0625rem] leading-relaxed whitespace-pre-wrap wrap-anywhere"
+                                            >
                                                 <MessageText text={message.content} />
                                             </p>
                                         )}
@@ -470,6 +477,7 @@ function Chat({ signIn }: { signIn: SignIn | null | undefined }) {
                         <textarea
                             ref={inputRef}
                             rows={1}
+                            dir="auto"
                             value={input}
                             onChange={(e) => setInput(e.target.value)}
                             onKeyDown={handleKeyPress}

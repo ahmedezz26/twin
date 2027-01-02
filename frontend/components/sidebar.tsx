@@ -106,6 +106,7 @@ export default function Sidebar({
                                                 disabled={disabled}
                                                 aria-current={isCurrent ? 'true' : undefined}
                                                 title={title}
+                                                dir="auto"
                                                 className="block w-full truncate rounded-xl px-3 py-2.5 text-left text-sm group-focus-within:pr-10 group-hover:pr-10 pointer-coarse:pr-10"
                                             >
                                                 {title}

@@ -23,7 +23,9 @@ export default function DeleteDialog({ title, onCancel, onDelete }: DeleteDialog
             <h2 id="delete-title" className="text-lg font-semibold tracking-tight">
                 Delete this chat?
             </h2>
-            <p className="mt-1.5 text-sm text-ink-soft wrap-anywhere">“{title}” can&apos;t be restored afterwards.</p>
+            <p className="mt-1.5 text-sm text-ink-soft wrap-anywhere">
+                “<bdi>{title}</bdi>” can&apos;t be restored afterwards.
+            </p>
             <div className="mt-6 flex gap-2.5">
                 <button
                     autoFocus
